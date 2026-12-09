@@ -60,3 +60,11 @@ backend\.venv\Scripts\pytest backend\tests
 - **Phase 10**: Seed Data Script (one-command reset + seed)
 - **Phase 11**: Hardening (concurrent edits, bulk endpoints)
 - **Phase 12**: Documentation (`README.md` + `docs/`)
+
+
+## Phase 9C — Exceptions, AI Review, SKUs, Locations, Audit (Done)
+- **Exceptions (`/exceptions`)**: URL-synced filters (`status`, `type`, `priority`, `page`), planner actions (`Expedite`, `Reassign`, `Override Date`, `Split`), `Explain` button (`POST /ai/orders/{id}/exception-summary`, labeled "Advisory only").
+- **AI Review (`/ai`)**: planner-only, `aiFlowReducer` state machine (`idle`, `generating`, `preview`, `confirming`, `applied`, `rejected`, `stale`, `error`), 409 stale handling, past proposals list.
+- **SKUs & Locations (`/skus`, `/skus/:id`, `/locations`, `/locations/:id`)**: list + detail pages, planner create/edit forms with `version` & 409/422 handling, `SkuTimelinePanel` on SKU detail.
+- **Audit Log (`/audit`)**: URL-synced filters (`entity_type`, `entity_id`, `action`, `page`), expandable before/after JSON.
+- **Tests**: 23/23 Vitest tests passing (`eslint`, `prettier --check`, `tsc -b && vite build` clean); 106/106 backend pytest passing. Browser E2E: NOT EXECUTED.

@@ -52,3 +52,8 @@ All `POST` endpoints require `Idempotency-Key`.
 - **`POST /api/v1/ai/proposals/{id}/reject`** (`planner` only) — Marks proposal `REJECTED` (`200`).
 - **`POST /api/v1/ai/orders/{order_id}/exception-summary`** (`planner` and `support`) — Advisory `{what_happened, current_plan, next_best_actions}` (`200`), or `422` if order has no open exceptions.
 - **`GET /api/v1/ai/interactions`** (`planner` only) — Paginated `ai_interactions` audit log.
+
+
+## Additional Endpoints (Phase 9A / Phase 11)
+- `GET /api/v1/skus/{id}/timeline?location_ids=1,2` (planner/support, read-only): returns time-phased supply/demand events with running balance per location.
+- `POST /api/v1/receipts/bulk` (planner, `Idempotency-Key` required): all-or-nothing bulk receipt creation (max 100) with single SKU recompute.
