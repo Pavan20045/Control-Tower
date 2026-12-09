@@ -24,6 +24,15 @@ export function AppHeader() {
         <NavLink to="/ai" className={styles.link}>
           AI
         </NavLink>
+        <NavLink to="/skus" className={styles.link}>
+          SKUs
+        </NavLink>
+        <NavLink to="/locations" className={styles.link}>
+          Locations
+        </NavLink>
+        <NavLink to="/audit" className={styles.link}>
+          Audit
+        </NavLink>
       </nav>
       <div className={styles.roleWrap}>
         <label htmlFor="role-select" className={styles.roleLabel}>
