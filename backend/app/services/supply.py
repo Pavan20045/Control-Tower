@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.auth import User
+from app.core.clock import now_utc
 from app.core.errors import ConflictError, NotFoundError, UnprocessableError
 from app.models.supply import InventoryBalance, InventoryTxType, Receipt, ReceiptStatus
 from app.repositories.catalog import LocationRepository, SkuRepository
@@ -15,6 +16,7 @@ from app.schemas.supply import (
     ReceiptUpdate,
 )
 from app.services.audit import record_audit
+from app.services.planning import recompute_skus
 
 
 def _utc_now() -> datetime:
@@ -93,6 +95,7 @@ class SupplyService:
             after_json={"on_hand_qty": bal.on_hand_qty},
             reason=data.reason,
         )
+        recompute_skus(self.db, [data.sku_id])
         return bal
 
     def list_receipts(
@@ -131,6 +134,7 @@ class SupplyService:
             entity_id=receipt.id,
             after_json={"receipt_code": receipt.receipt_code, "quantity": receipt.quantity},
         )
+        recompute_skus(self.db, [data.sku_id])
         return receipt
 
     def update_receipt(self, receipt_id: int, data: ReceiptUpdate, user: User) -> Receipt:
@@ -176,6 +180,7 @@ class SupplyService:
             },
             reason=data.reason,
         )
+        recompute_skus(self.db, [receipt.sku_id])
         self.db.commit()
         self.db.refresh(receipt)
         return receipt
@@ -246,7 +251,7 @@ class SupplyService:
                 details={"current_version": receipt.version},
             )
 
-        now = _utc_now()
+        now = now_utc()
         before_status = receipt.status.value
         receipt.status = ReceiptStatus.RECEIVED
         receipt.received_at = now
@@ -284,6 +289,7 @@ class SupplyService:
             after_json={"status": "RECEIVED", "on_hand_qty": bal.on_hand_qty},
             reason=data.reason,
         )
+        recompute_skus(self.db, [receipt.sku_id])
         return receipt
 
     def cancel_receipt(
@@ -311,7 +317,7 @@ class SupplyService:
             )
         before_status = receipt.status.value
         receipt.status = ReceiptStatus.CANCELED
-        receipt.canceled_at = _utc_now()
+        receipt.canceled_at = now_utc()
         receipt.version += 1
         record_audit(
             self.db,
@@ -323,4 +329,5 @@ class SupplyService:
             after_json={"status": "CANCELED"},
             reason=data.reason,
         )
+        recompute_skus(self.db, [receipt.sku_id])
         return receipt

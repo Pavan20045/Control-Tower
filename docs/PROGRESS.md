@@ -9,8 +9,8 @@
 | 2 | Catalog & Network (SKUs, Locations, `sku_locks`, idempotency) | Done | `8319305`, `8bcf422` |
 | 3 | Supply (balances, ledger, receipts, `audit_log`) | Done | `f2a379b`, `0fbb854`, `036afea` |
 | 4 | Pure Allocation & ATP Engine | Done | `ef4d320` |
-| 5 | Orders (CRUD, lines, state machine, recompute, `line_plans` + `allocations`) | **Next** | — |
-| 6 | Exceptions & Planner Actions + Audit Log | Pending | — |
+| 5 | Orders (CRUD, lines, state machine, recompute, `line_plans` + `allocations`) | Done | (this commit) |
+| 6 | Exceptions & Planner Actions + Audit Log | **Next** | — |
 | 7 | Search, Filters, Sorting, Pagination | Pending | — |
 | 8 | AI Features (provider interface, mock, resilience, confirm flow) | Pending | — |
 | 9 | Frontend (Vite + React + TS + Redux Toolkit) | Pending | — |
@@ -31,7 +31,7 @@
 
 ## Tests & Setup
 
-**Current tests**: `38 passed` (`16` API tests against MySQL `scp_test` + `22` unit tests).
+**Current tests**: `60 passed` (`38` API tests against MySQL `scp_test` + `22` unit tests).
 
 ```powershell
 # Setup

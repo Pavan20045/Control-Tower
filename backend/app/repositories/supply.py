@@ -16,8 +16,10 @@ from app.models.supply import (
 
 def lock_skus(db: Session, sku_ids: list[int]) -> None:
     """Acquire SELECT ... FOR UPDATE on sku_locks in ascending sku_id order to prevent deadlocks."""
+    locked: set[int] = db.info.setdefault("locked_skus", set())
     for sku_id in sorted(set(sku_ids)):
         db.execute(select(SkuLock).where(SkuLock.sku_id == sku_id).with_for_update())
+        locked.add(sku_id)
 
 
 class InventoryRepository:

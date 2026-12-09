@@ -17,9 +17,21 @@ from app.schemas.supply import (
     ReceiptUpdate,
 )
 from app.services.idempotency import run_idempotent
+from app.services.planning import get_atp
 from app.services.supply import SupplyService
 
 router = APIRouter(tags=["supply"])
+
+
+@router.get("/atp")
+def get_atp_buckets(
+    sku_id: int,
+    location_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_user)],
+) -> list[dict[str, object]]:
+    buckets = get_atp(db, sku_id, location_id)
+    return [{"date": d.isoformat(), "cumulative_atp": qty} for d, qty in buckets]
 
 
 @router.get("/inventory", response_model=list[InventoryBalanceResponse])

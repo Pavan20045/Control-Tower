@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.errors import register_error_handlers
 from app.core.logging import RequestIdMiddleware
-from app.routers import health, locations, skus, supply
+from app.routers import health, locations, orders, skus, supply
 
 app = FastAPI(
     title="Supply Chain Order Promising & Inventory Control Tower",
@@ -24,3 +24,4 @@ app.include_router(health.router, prefix="/api/v1")
 app.include_router(skus.router, prefix="/api/v1")
 app.include_router(locations.router, prefix="/api/v1")
 app.include_router(supply.router, prefix="/api/v1")
+app.include_router(orders.router, prefix="/api/v1")
