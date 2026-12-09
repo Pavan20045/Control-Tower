@@ -2,15 +2,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.auth import User
-from app.core.clock import now_utc, today_utc
+from app.core.clock import now_utc
 from app.core.errors import ConflictError, NotFoundError, UnprocessableError
-from app.models.orders import Allocation, Order, OrderLine, OrderStatus, Shipment
-from app.models.supply import InventoryBalance, InventoryTxType
+from app.models.exceptions import OrderException
+from app.models.orders import Order, OrderLine, OrderStatus
 from app.repositories.catalog import LocationRepository, SkuRepository
 from app.repositories.orders import OrderRepository
 from app.repositories.supply import InventoryRepository, lock_skus
 from app.schemas.orders import (
     AllocationResponse,
+    LineExceptionResponse,
     LinePlanResponse,
     OrderBulkCreate,
     OrderCancelRequest,
@@ -24,6 +25,7 @@ from app.schemas.orders import (
     ShipmentResponse,
 )
 from app.services.audit import record_audit
+from app.services.order_shipping import execute_ship_order
 from app.services.order_state import assert_transition
 from app.services.planning import preview_order, recompute_skus
 
@@ -87,6 +89,19 @@ class OrderService:
         lines = self.repo.get_lines(order_id, active_only=False)
         shipments_map = self.repo.get_shipments(order_id)
         allocs_map = self.repo.get_allocations(order_id)
+        open_excs = list(
+            self.db.scalars(
+                select(OrderException).where(
+                    OrderException.order_id == order_id, OrderException.resolved_at.is_(None)
+                )
+            )
+        )
+        excs_by_line: dict[int, list[LineExceptionResponse]] = {}
+        for exc in open_excs:
+            excs_by_line.setdefault(exc.order_line_id, []).append(
+                LineExceptionResponse.model_validate(exc)
+            )
+        order_risk = max((e.risk_score for e in open_excs), default=0)
 
         if order.status == OrderStatus.DRAFT:
             preview_plans = preview_order(self.db, order, lines)
@@ -116,6 +131,15 @@ class OrderService:
                     shipments=[
                         ShipmentResponse.model_validate(s) for s in shipments_map.get(ln.id, [])
                     ],
+                    open_exceptions=excs_by_line.get(ln.id, []),
+                    effective_promise=(
+                        ln.manual_promised_date
+                        or (
+                            preview_plans[ln.id].promised_ship_date
+                            if ln.id in preview_plans
+                            else None
+                        )
+                    ),
                 )
                 for ln in lines
             ]
@@ -149,6 +173,11 @@ class OrderService:
                     shipments=[
                         ShipmentResponse.model_validate(s) for s in shipments_map.get(ln.id, [])
                     ],
+                    open_exceptions=excs_by_line.get(ln.id, []),
+                    effective_promise=(
+                        ln.manual_promised_date
+                        or (plans_map[ln.id].promised_ship_date if ln.id in plans_map else None)
+                    ),
                 )
                 for ln in lines
             ]
@@ -167,6 +196,7 @@ class OrderService:
             version=order.version,
             created_at=order.created_at,
             updated_at=order.updated_at,
+            order_risk=order_risk,
             lines=line_responses,
         )
 
@@ -312,88 +342,7 @@ class OrderService:
 
     def ship_order(self, order_id: int, data: OrderShipRequest, user: User) -> Order:
         order, lines = self._lock_and_check_order(order_id, data.version)
-        if order.status not in (OrderStatus.FULFILLING, OrderStatus.PARTIALLY_SHIPPED):
-            raise ConflictError(f"Cannot ship order in {order.status.value} status")
-
-        today = today_utc()
-        allocs_by_line = self.repo.get_allocations(order_id)
-        shippable_by_line: dict[int, list[Allocation]] = {}
-        for ln in lines:
-            on_hand_allocs = [a for a in allocs_by_line.get(ln.id, []) if a.available_date <= today]
-            shippable_by_line[ln.id] = on_hand_allocs
-
-        line_map = {ln.id: ln for ln in lines}
-        to_ship: list[tuple[OrderLine, int]] = []
-        if data.lines is None:
-            for ln in lines:
-                qty = sum(a.qty for a in shippable_by_line[ln.id])
-                if qty > 0:
-                    to_ship.append((ln, qty))
-        else:
-            for item in data.lines:
-                if item.line_id not in line_map:
-                    raise UnprocessableError(f"Line {item.line_id} not found on order")
-                avail = sum(a.qty for a in shippable_by_line[item.line_id])
-                if item.qty > avail:
-                    raise UnprocessableError(
-                        f"Requested ship qty {item.qty} exceeds shippable qty {avail}"
-                    )
-                to_ship.append((line_map[item.line_id], item.qty))
-
-        if not to_ship:
-            raise UnprocessableError("Nothing shippable for this order")
-
-        now = now_utc()
-        for ln, qty in to_ship:
-            loc_id = shippable_by_line[ln.id][0].location_id
-            self.db.add(
-                Shipment(
-                    order_id=order.id,
-                    order_line_id=ln.id,
-                    location_id=loc_id,
-                    qty=qty,
-                    shipped_at=now,
-                    actor=user.username,
-                )
-            )
-            ln.shipped_qty += qty
-            bal = self.db.scalar(
-                select(InventoryBalance)
-                .where(InventoryBalance.sku_id == ln.sku_id, InventoryBalance.location_id == loc_id)
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-            if bal is None or bal.on_hand_qty < qty:
-                raise UnprocessableError("Insufficient on-hand inventory to ship")
-            bal.on_hand_qty -= qty
-            bal.version += 1
-            self.inv_repo.add_transaction(
-                sku_id=ln.sku_id,
-                location_id=loc_id,
-                delta_qty=-qty,
-                balance_after=bal.on_hand_qty,
-                tx_type=InventoryTxType.SHIPMENT,
-                reference_type="order",
-                reference_id=order.id,
-                reason=f"Shipment for {order.order_number}",
-                actor=user.username,
-            )
-
-        all_shipped = all(ln.shipped_qty == ln.requested_qty for ln in lines)
-        before_status = order.status.value
-        order.status = OrderStatus.SHIPPED if all_shipped else OrderStatus.PARTIALLY_SHIPPED
-        order.version += 1
-        record_audit(
-            self.db,
-            user=user,
-            action="ORDER_SHIP",
-            entity_type="order",
-            entity_id=order.id,
-            before_json={"status": before_status},
-            after_json={"status": order.status.value},
-        )
-        recompute_skus(self.db, [ln.sku_id for ln in lines])
-        return order
+        return execute_ship_order(self.db, order, lines, data, user)
 
     def add_line(self, order_id: int, data: OrderLineAdd, user: User) -> OrderLine:
         self._validate_refs([data.sku_id], [data.preferred_location_id])
@@ -447,6 +396,33 @@ class OrderService:
             entity_id=line.id,
             after_json={"requested_qty": line.requested_qty},
         )
+        if order.status == OrderStatus.PARTIALLY_SHIPPED and all(
+            ln.shipped_qty == ln.requested_qty for ln in lines
+        ):
+            order.status = OrderStatus.SHIPPED
+            record_audit(
+                self.db,
+                user=user,
+                action="ORDER_STATUS_CHANGE",
+                entity_type="order",
+                entity_id=order.id,
+                before_json={"status": "PARTIALLY_SHIPPED"},
+                after_json={"status": "SHIPPED"},
+            )
+        remaining = [ln for ln in lines if ln.id != line.id]
+        if order.status == OrderStatus.PARTIALLY_SHIPPED and all(
+            ln.shipped_qty == ln.requested_qty for ln in remaining
+        ):
+            order.status = OrderStatus.SHIPPED
+            record_audit(
+                self.db,
+                user=user,
+                action="ORDER_STATUS_CHANGE",
+                entity_type="order",
+                entity_id=order.id,
+                before_json={"status": "PARTIALLY_SHIPPED"},
+                after_json={"status": "SHIPPED"},
+            )
         if order.status != OrderStatus.DRAFT:
             recompute_skus(self.db, [ln.sku_id for ln in lines])
         self.db.commit()
@@ -473,6 +449,20 @@ class OrderService:
             entity_type="order_line",
             entity_id=line.id,
         )
+        remaining = [ln for ln in lines if ln.id != line.id]
+        if order.status == OrderStatus.PARTIALLY_SHIPPED and all(
+            ln.shipped_qty == ln.requested_qty for ln in remaining
+        ):
+            order.status = OrderStatus.SHIPPED
+            record_audit(
+                self.db,
+                user=user,
+                action="ORDER_STATUS_CHANGE",
+                entity_type="order",
+                entity_id=order.id,
+                before_json={"status": "PARTIALLY_SHIPPED"},
+                after_json={"status": "SHIPPED"},
+            )
         if order.status != OrderStatus.DRAFT:
             recompute_skus(self.db, [ln.sku_id for ln in lines])
         self.db.commit()

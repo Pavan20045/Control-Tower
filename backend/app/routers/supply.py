@@ -17,6 +17,7 @@ from app.schemas.supply import (
     ReceiptUpdate,
 )
 from app.services.idempotency import run_idempotent
+from app.services.inventory import InventoryService
 from app.services.planning import get_atp
 from app.services.supply import SupplyService
 
@@ -41,7 +42,7 @@ def list_inventory(
     sku_id: int | None = None,
     location_id: int | None = None,
 ) -> list[InventoryBalanceResponse]:
-    balances = SupplyService(db).list_balances(sku_id=sku_id, location_id=location_id)
+    balances = InventoryService(db).list_balances(sku_id=sku_id, location_id=location_id)
     return [InventoryBalanceResponse.model_validate(b) for b in balances]
 
 
@@ -53,7 +54,7 @@ def adjust_inventory(
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> JSONResponse:
     def _action() -> dict[str, Any]:
-        bal = SupplyService(db).adjust_inventory(payload, user=user)
+        bal = InventoryService(db).adjust_inventory(payload, user=user)
         db.flush()
         db.refresh(bal)
         return dict(jsonable_encoder(InventoryBalanceResponse.model_validate(bal)))

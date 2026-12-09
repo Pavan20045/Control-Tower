@@ -529,7 +529,7 @@ def test_bulk_create_is_all_or_nothing(client: TestClient) -> None:
         headers={**PLANNER, "Idempotency-Key": "bulk-fail"},
     )
     assert res.status_code == 422
-    assert client.get("/api/v1/orders", headers=PLANNER).json() == []
+    assert client.get("/api/v1/orders", headers=PLANNER).json()["items"] == []
 
 
 def test_atp_endpoint_returns_buckets(client: TestClient) -> None:

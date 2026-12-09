@@ -18,6 +18,7 @@ from app.engine.types import (
 from app.models.catalog import Location
 from app.models.orders import Allocation, LinePlan, Order, OrderLine, OrderStatus
 from app.models.supply import InventoryBalance, Receipt
+from app.services.exceptions import refresh_exceptions
 
 _BINDING_STATUSES = (
     OrderStatus.CONFIRMED,
@@ -27,7 +28,10 @@ _BINDING_STATUSES = (
 
 
 def _load_sku_inputs(
-    db: Session, sku_id: int, include_draft_order_id: int | None = None
+    db: Session,
+    sku_id: int,
+    include_draft_order_id: int | None = None,
+    for_update: bool = False,
 ) -> tuple[
     list[LocationInput],
     list[OnHandInput],
@@ -59,9 +63,9 @@ def _load_sku_inputs(
         select(OrderLine, Order)
         .join(Order, OrderLine.order_id == Order.id)
         .where(OrderLine.sku_id == sku_id, OrderLine.canceled_at.is_(None))
-        .with_for_update()
-        .execution_options(populate_existing=True)
     )
+    if for_update:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
     lines: list[OrderLineInput] = []
     line_to_order: dict[int, int] = {}
     for ln, ord_obj in db.execute(stmt).all():
@@ -101,7 +105,7 @@ def recompute_skus(db: Session, sku_ids: list[int]) -> None:
     today = today_utc()
     now = now_utc()
     for sku_id in unique_skus:
-        locs, oh, recs, lines, line_to_order = _load_sku_inputs(db, sku_id)
+        locs, oh, recs, lines, line_to_order = _load_sku_inputs(db, sku_id, for_update=True)
         plans, allocs = allocate_sku(today, sku_id, locs, oh, recs, lines)
 
         db.execute(delete(Allocation).where(Allocation.sku_id == sku_id))
@@ -135,6 +139,7 @@ def recompute_skus(db: Session, sku_ids: list[int]) -> None:
                 )
             )
     db.flush()
+    refresh_exceptions(db, unique_skus)
 
 
 def preview_order(

@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, Query
@@ -7,6 +8,9 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import User, get_current_user, require_planner
 from app.core.database import get_db
+from app.models.exceptions import ExceptionType
+from app.models.orders import OrderStatus, Priority
+from app.repositories.order_search import DateField, OrderSort, search_orders
 from app.schemas.orders import (
     OrderBulkCreate,
     OrderCancelRequest,
@@ -14,8 +18,8 @@ from app.schemas.orders import (
     OrderDetailResponse,
     OrderLineAdd,
     OrderLineUpdate,
+    OrderListResponse,
     OrderShipRequest,
-    OrderSummaryResponse,
     OrderUpdate,
     OrderVersionRequest,
 )
@@ -25,17 +29,34 @@ from app.services.orders import OrderService
 router = APIRouter(prefix="/orders", tags=["orders"])
 
 
-@router.get("", response_model=list[OrderSummaryResponse])
+@router.get("", response_model=OrderListResponse)
 def list_orders(
     db: Annotated[Session, Depends(get_db)],
     _: Annotated[User, Depends(get_current_user)],
+    q: str | None = None,
+    status: OrderStatus | None = None,
+    priority: Priority | None = None,
+    exception_type: ExceptionType | None = None,
+    date_field: DateField = DateField.CREATED,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    sort: OrderSort = OrderSort.NEWEST,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
-) -> list[OrderSummaryResponse]:
-    return [
-        OrderSummaryResponse.model_validate(o)
-        for o in OrderService(db).list_orders(page, page_size)
-    ]
+) -> OrderListResponse:
+    return search_orders(
+        db=db,
+        q=q,
+        status=status,
+        priority=priority,
+        exception_type=exception_type,
+        date_field=date_field,
+        date_from=date_from,
+        date_to=date_to,
+        sort=sort,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.post("", response_model=OrderDetailResponse, status_code=201)

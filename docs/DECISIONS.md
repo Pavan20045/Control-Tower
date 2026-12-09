@@ -18,3 +18,6 @@
 16. **RBAC**: `planner` has full access; `support` has read-only (`GET`) plus AI exception summary and customer drafts (`403` on other mutations).
 17. **Narrow `IntegrityError` Mapping**: MySQL `1062` -> `409 Conflict`; `1452` -> `422 Unprocessable Entity`; other `IntegrityError` -> `500` and logged.
 18. **Pure Engine Rules**: Explicit `today: date`, frozen dataclasses, zero I/O, one location per line (no cross-location splitting), `allocations` sorted by `(line_id, available_date, source_type, receipt_id)`.
+19. **READ COMMITTED Isolation**: Database engines use `READ COMMITTED` so concurrent transactions (receive + adjust, confirm + adjust) always read latest committed state after acquiring `sku_locks`.
+20. **On-Hand Only Shipping & Line Completion**: `ship` and `split-shipment` only ship `ON_HAND` allocations; duplicate `line_id`s return `422`. Reducing/deleting lines on a `PARTIALLY_SHIPPED` order auto-transitions to `SHIPPED` when all active lines have `shipped_qty == requested_qty`.
+21. **DB-Side Order Search & Sorting**: `GET /api/v1/orders` filters, sorts (`promised_date` nulls last, `risk`), and paginates in MySQL using subqueries; `%` and `_` in `q` are escaped.

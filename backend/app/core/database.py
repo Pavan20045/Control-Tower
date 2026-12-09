@@ -12,6 +12,7 @@ class Base(DeclarativeBase):
 
 engine = create_engine(
     settings.database_url,
+    isolation_level="READ COMMITTED",
     pool_pre_ping=True,
     pool_recycle=3600,
 )

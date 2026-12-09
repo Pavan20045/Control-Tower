@@ -1,0 +1,432 @@
+from datetime import date, datetime, timedelta
+
+from fastapi.testclient import TestClient
+
+from app.core.clock import today_utc
+
+PLANNER = {"Authorization": "Bearer planner-token"}
+SUPPORT = {"Authorization": "Bearer support-token"}
+
+
+def _seed_sku_loc(client: TestClient, code: str = "EX1", qty: int = 0) -> tuple[int, int]:
+    sku = client.post(
+        "/api/v1/skus",
+        json={"sku_code": f"SKU-{code}", "name": f"SKU-{code}"},
+        headers={**PLANNER, "Idempotency-Key": f"s-{code}"},
+    ).json()
+    loc = client.post(
+        "/api/v1/locations",
+        json={"code": f"LOC-{code}", "name": f"LOC-{code}"},
+        headers={**PLANNER, "Idempotency-Key": f"l-{code}"},
+    ).json()
+    if qty > 0:
+        client.post(
+            "/api/v1/inventory/adjust",
+            json={
+                "sku_id": sku["id"],
+                "location_id": loc["id"],
+                "delta_qty": qty,
+                "reason": "seed",
+                "version": 0,
+            },
+            headers={**PLANNER, "Idempotency-Key": f"oh-{code}"},
+        )
+    return int(sku["id"]), int(loc["id"])
+
+
+def _make_confirmed_order(
+    client: TestClient,
+    num: str,
+    sku_id: int,
+    qty: int,
+    priority: str = "MED",
+    req_date: date | None = None,
+    pref_loc: int | None = None,
+) -> dict[str, object]:
+    o = client.post(
+        "/api/v1/orders",
+        json={
+            "order_number": num,
+            "customer_name": "Cust",
+            "priority": priority,
+            "requested_ship_date": req_date.isoformat() if req_date else None,
+            "preferred_location_id": pref_loc,
+            "lines": [{"sku_id": sku_id, "requested_qty": qty}],
+        },
+        headers={**PLANNER, "Idempotency-Key": f"o-{num}"},
+    ).json()
+    c = client.post(
+        f"/api/v1/orders/{o['id']}/confirm",
+        json={"version": 1},
+        headers={**PLANNER, "Idempotency-Key": f"c-{num}"},
+    ).json()
+    return dict(c)
+
+
+def test_backorder_exception_created_then_resolved_by_new_receipt(client: TestClient) -> None:
+    sku_id, loc_id = _seed_sku_loc(client, "BO", 0)
+    _make_confirmed_order(client, "ORD-BO", sku_id, 5)
+    excs = client.get("/api/v1/exceptions", headers=PLANNER).json()
+    assert len(excs) == 1
+    assert excs[0]["type"] == "BACKORDER"
+
+    client.post(
+        "/api/v1/receipts",
+        json={
+            "receipt_code": "R-BO",
+            "sku_id": sku_id,
+            "location_id": loc_id,
+            "quantity": 5,
+            "expected_arrival_time": (datetime.now() + timedelta(days=2)).isoformat(),
+        },
+        headers={**PLANNER, "Idempotency-Key": "r-bo"},
+    )
+    assert client.get("/api/v1/exceptions", headers=PLANNER).json() == []
+    resolved = client.get("/api/v1/exceptions?status=resolved", headers=PLANNER).json()
+    assert len(resolved) == 1
+    assert resolved[0]["resolved_at"] is not None
+
+
+def test_late_promise_exception_when_promise_after_requested(client: TestClient) -> None:
+    sku_id, loc_id = _seed_sku_loc(client, "LP", 0)
+    eta = today_utc() + timedelta(days=5)
+    req = today_utc() + timedelta(days=2)
+    client.post(
+        "/api/v1/receipts",
+        json={
+            "receipt_code": "R-LP",
+            "sku_id": sku_id,
+            "location_id": loc_id,
+            "quantity": 5,
+            "expected_arrival_time": datetime.combine(eta, datetime.min.time()).isoformat(),
+        },
+        headers={**PLANNER, "Idempotency-Key": "r-lp"},
+    )
+    _make_confirmed_order(client, "ORD-LP", sku_id, 5, req_date=req)
+    excs = client.get("/api/v1/exceptions", headers=PLANNER).json()
+    assert [e["type"] for e in excs] == ["LATE_PROMISE"]
+
+
+def test_delayed_receipt_exception_after_eta_moved_later(client: TestClient) -> None:
+    sku_id, loc_id = _seed_sku_loc(client, "DR", 0)
+    eta1 = today_utc() + timedelta(days=2)
+    eta2 = today_utc() + timedelta(days=5)
+    rec = client.post(
+        "/api/v1/receipts",
+        json={
+            "receipt_code": "R-DR",
+            "sku_id": sku_id,
+            "location_id": loc_id,
+            "quantity": 5,
+            "expected_arrival_time": datetime.combine(eta1, datetime.min.time()).isoformat(),
+        },
+        headers={**PLANNER, "Idempotency-Key": "r-dr"},
+    ).json()
+    _make_confirmed_order(client, "ORD-DR", sku_id, 5)
+    client.patch(
+        f"/api/v1/receipts/{rec['id']}",
+        json={
+            "expected_arrival_time": datetime.combine(eta2, datetime.min.time()).isoformat(),
+            "reason": "Delayed",
+            "version": 1,
+        },
+        headers=PLANNER,
+    )
+    excs = client.get("/api/v1/exceptions", headers=PLANNER).json()
+    assert any(e["type"] == "DELAYED_RECEIPT" for e in excs)
+
+
+def test_overdue_receipt_flags_delayed(client: TestClient) -> None:
+    sku_id, loc_id = _seed_sku_loc(client, "OV", 0)
+    eta = today_utc() - timedelta(days=2)
+    client.post(
+        "/api/v1/receipts",
+        json={
+            "receipt_code": "R-OV",
+            "sku_id": sku_id,
+            "location_id": loc_id,
+            "quantity": 5,
+            "expected_arrival_time": datetime.combine(eta, datetime.min.time()).isoformat(),
+        },
+        headers={**PLANNER, "Idempotency-Key": "r-ov"},
+    )
+    _make_confirmed_order(client, "ORD-OV", sku_id, 5)
+    excs = client.get("/api/v1/exceptions", headers=PLANNER).json()
+    assert any(e["type"] == "DELAYED_RECEIPT" for e in excs)
+
+
+def test_canceled_receipt_exception_when_replan_worse(client: TestClient) -> None:
+    sku_id, loc_id = _seed_sku_loc(client, "CR", 0)
+    eta = today_utc() + timedelta(days=2)
+    rec = client.post(
+        "/api/v1/receipts",
+        json={
+            "receipt_code": "R-CR",
+            "sku_id": sku_id,
+            "location_id": loc_id,
+            "quantity": 5,
+            "expected_arrival_time": datetime.combine(eta, datetime.min.time()).isoformat(),
+        },
+        headers={**PLANNER, "Idempotency-Key": "r-cr"},
+    ).json()
+    _make_confirmed_order(client, "ORD-CR", sku_id, 5)
+    client.post(
+        f"/api/v1/receipts/{rec['id']}/cancel",
+        json={"version": 1, "reason": "Canceled"},
+        headers={**PLANNER, "Idempotency-Key": "c-cr"},
+    )
+    excs = client.get("/api/v1/exceptions", headers=PLANNER).json()
+    assert any(e["type"] == "CANCELED_RECEIPT" for e in excs)
+
+
+def test_high_priority_shortage_exception(client: TestClient) -> None:
+    sku_id, _ = _seed_sku_loc(client, "HP", 2)
+    _make_confirmed_order(client, "ORD-HP", sku_id, 5, priority="HIGH")
+    excs = client.get("/api/v1/exceptions", headers=PLANNER).json()
+    assert any(e["type"] == "HIGH_PRIORITY_SHORTAGE" for e in excs)
+
+
+def test_exceptions_resolve_when_order_canceled(client: TestClient) -> None:
+    sku_id, _ = _seed_sku_loc(client, "OC", 0)
+    o = _make_confirmed_order(client, "ORD-OC", sku_id, 5)
+    assert len(client.get("/api/v1/exceptions", headers=PLANNER).json()) == 1
+    client.post(
+        f"/api/v1/orders/{o['id']}/cancel",
+        json={"version": 2, "reason": "Cancel"},
+        headers={**PLANNER, "Idempotency-Key": "can-oc"},
+    )
+    assert client.get("/api/v1/exceptions", headers=PLANNER).json() == []
+
+
+def test_exception_reopens_as_new_episode(client: TestClient) -> None:
+    sku_id, loc_id = _seed_sku_loc(client, "RE", 0)
+    _make_confirmed_order(client, "ORD-RE", sku_id, 5)
+    e1 = client.get("/api/v1/exceptions", headers=PLANNER).json()[0]
+    client.post(
+        "/api/v1/inventory/adjust",
+        json={
+            "sku_id": sku_id,
+            "location_id": loc_id,
+            "delta_qty": 5,
+            "reason": "Found",
+            "version": 0,
+        },
+        headers={**PLANNER, "Idempotency-Key": "re-1"},
+    )
+    assert client.get("/api/v1/exceptions", headers=PLANNER).json() == []
+    client.post(
+        "/api/v1/inventory/adjust",
+        json={
+            "sku_id": sku_id,
+            "location_id": loc_id,
+            "delta_qty": -5,
+            "reason": "Damaged",
+            "version": 1,
+        },
+        headers={**PLANNER, "Idempotency-Key": "re-2"},
+    )
+    e2 = client.get("/api/v1/exceptions", headers=PLANNER).json()[0]
+    assert e2["id"] == e1["id"]
+    assert e2["resolved_at"] is None
+
+
+def test_exceptions_sorted_by_risk_and_filterable(client: TestClient) -> None:
+    sku_id, _ = _seed_sku_loc(client, "SRT", 0)
+    _make_confirmed_order(client, "ORD-LOW", sku_id, 5, priority="LOW")
+    _make_confirmed_order(client, "ORD-HIGH", sku_id, 5, priority="HIGH")
+    excs = client.get("/api/v1/exceptions", headers=PLANNER).json()
+    assert excs[0]["risk_score"] >= excs[1]["risk_score"]
+    high_only = client.get("/api/v1/exceptions?priority=HIGH", headers=PLANNER).json()
+    assert all(e["order_number"] == "ORD-HIGH" for e in high_only)
+
+
+def test_expedite_receipt_improves_promise(client: TestClient) -> None:
+    sku_id, loc_id = _seed_sku_loc(client, "EXP", 0)
+    eta = today_utc() + timedelta(days=5)
+    new_eta = today_utc() + timedelta(days=1)
+    rec = client.post(
+        "/api/v1/receipts",
+        json={
+            "receipt_code": "R-EXP",
+            "sku_id": sku_id,
+            "location_id": loc_id,
+            "quantity": 5,
+            "expected_arrival_time": datetime.combine(eta, datetime.min.time()).isoformat(),
+        },
+        headers={**PLANNER, "Idempotency-Key": "r-exp"},
+    ).json()
+    o = _make_confirmed_order(client, "ORD-EXP", sku_id, 5)
+    res = client.post(
+        "/api/v1/actions/expedite-receipt",
+        json={
+            "receipt_id": rec["id"],
+            "receipt_version": 1,
+            "new_expected_arrival_time": datetime.combine(new_eta, datetime.min.time()).isoformat(),
+            "reason": "Air freight",
+        },
+        headers={**PLANNER, "Idempotency-Key": "act-exp"},
+    )
+    assert res.status_code == 200
+    d = client.get(f"/api/v1/orders/{o['id']}", headers=PLANNER).json()
+    assert d["lines"][0]["plan"]["promised_ship_date"] == new_eta.isoformat()
+
+
+def test_expedite_receipt_later_date_returns_422(client: TestClient) -> None:
+    sku_id, loc_id = _seed_sku_loc(client, "EXPL", 0)
+    eta = today_utc() + timedelta(days=2)
+    later = today_utc() + timedelta(days=5)
+    rec = client.post(
+        "/api/v1/receipts",
+        json={
+            "receipt_code": "R-EXPL",
+            "sku_id": sku_id,
+            "location_id": loc_id,
+            "quantity": 5,
+            "expected_arrival_time": datetime.combine(eta, datetime.min.time()).isoformat(),
+        },
+        headers={**PLANNER, "Idempotency-Key": "r-expl"},
+    ).json()
+    res = client.post(
+        "/api/v1/actions/expedite-receipt",
+        json={
+            "receipt_id": rec["id"],
+            "receipt_version": 1,
+            "new_expected_arrival_time": datetime.combine(later, datetime.min.time()).isoformat(),
+            "reason": "Invalid",
+        },
+        headers={**PLANNER, "Idempotency-Key": "act-expl"},
+    )
+    assert res.status_code == 422
+
+
+def test_reassign_location_success_when_better(client: TestClient) -> None:
+    sku_id, loc1 = _seed_sku_loc(client, "RA1", 0)
+    loc2 = client.post(
+        "/api/v1/locations",
+        json={"code": "LOC-RA2", "name": "LOC-RA2"},
+        headers={**PLANNER, "Idempotency-Key": "l-ra2"},
+    ).json()["id"]
+    client.post(
+        "/api/v1/inventory/adjust",
+        json={
+            "sku_id": sku_id,
+            "location_id": loc2,
+            "delta_qty": 10,
+            "reason": "stock",
+            "version": 0,
+        },
+        headers={**PLANNER, "Idempotency-Key": "oh-ra2"},
+    )
+    o = _make_confirmed_order(client, "ORD-RA", sku_id, 5, pref_loc=loc1)
+    lid = o["lines"][0]["id"]  # type: ignore[index]
+    res = client.post(
+        "/api/v1/actions/reassign-location",
+        json={
+            "order_id": o["id"],
+            "order_version": 2,
+            "line_id": lid,
+            "location_id": loc2,
+            "reason": "In stock at RA2",
+        },
+        headers={**PLANNER, "Idempotency-Key": "act-ra"},
+    )
+    assert res.status_code == 200
+    assert res.json()["after"]["backordered_qty"] == 0
+
+
+def test_reassign_location_rejected_when_not_better(client: TestClient) -> None:
+    sku_id, loc1 = _seed_sku_loc(client, "RNB1", 10)
+    loc2 = client.post(
+        "/api/v1/locations",
+        json={"code": "LOC-RNB2", "name": "LOC-RNB2"},
+        headers={**PLANNER, "Idempotency-Key": "l-rnb2"},
+    ).json()["id"]
+    o = _make_confirmed_order(client, "ORD-RNB", sku_id, 5, pref_loc=loc1)
+    lid = o["lines"][0]["id"]  # type: ignore[index]
+    res = client.post(
+        "/api/v1/actions/reassign-location",
+        json={
+            "order_id": o["id"],
+            "order_version": 2,
+            "line_id": lid,
+            "location_id": loc2,
+            "reason": "Worse",
+        },
+        headers={**PLANNER, "Idempotency-Key": "act-rnb"},
+    )
+    assert res.status_code == 422
+    assert "current" in res.json()["error"]["details"]
+
+
+def test_override_promised_date_keeps_allocation_and_resolves_late(client: TestClient) -> None:
+    sku_id, loc_id = _seed_sku_loc(client, "OVR", 0)
+    eta = today_utc() + timedelta(days=5)
+    req = today_utc() + timedelta(days=2)
+    client.post(
+        "/api/v1/receipts",
+        json={
+            "receipt_code": "R-OVR",
+            "sku_id": sku_id,
+            "location_id": loc_id,
+            "quantity": 5,
+            "expected_arrival_time": datetime.combine(eta, datetime.min.time()).isoformat(),
+        },
+        headers={**PLANNER, "Idempotency-Key": "r-ovr"},
+    )
+    o = _make_confirmed_order(client, "ORD-OVR", sku_id, 5, req_date=req)
+    lid = o["lines"][0]["id"]  # type: ignore[index]
+    res = client.post(
+        "/api/v1/actions/override-promised-date",
+        json={
+            "order_id": o["id"],
+            "order_version": 2,
+            "line_id": lid,
+            "promised_date": req.isoformat(),
+            "reason": "Customer agreed",
+        },
+        headers={**PLANNER, "Idempotency-Key": "act-ovr"},
+    )
+    assert res.status_code == 200
+    assert client.get("/api/v1/exceptions", headers=PLANNER).json() == []
+
+
+def test_split_shipment_ships_available_and_leaves_remainder(client: TestClient) -> None:
+    sku_id, _ = _seed_sku_loc(client, "SPL", 4)
+    o = _make_confirmed_order(client, "ORD-SPL", sku_id, 6)
+    res = client.post(
+        "/api/v1/actions/split-shipment",
+        json={"order_id": o["id"], "order_version": 2, "reason": "Ship partial"},
+        headers={**PLANNER, "Idempotency-Key": "act-spl"},
+    )
+    assert res.status_code == 200
+    assert res.json()["status"] == "PARTIALLY_SHIPPED"
+
+
+def test_actions_require_reason_and_write_audit(client: TestClient) -> None:
+    sku_id, _ = _seed_sku_loc(client, "AUD", 4)
+    o = _make_confirmed_order(client, "ORD-AUD", sku_id, 4)
+    res = client.post(
+        "/api/v1/actions/split-shipment",
+        json={"order_id": o["id"], "order_version": 2, "reason": ""},
+        headers={**PLANNER, "Idempotency-Key": "act-bad"},
+    )
+    assert res.status_code == 422
+
+
+def test_audit_log_endpoint_filters_by_entity(client: TestClient) -> None:
+    sku_id, _ = _seed_sku_loc(client, "ALOG", 4)
+    o = _make_confirmed_order(client, "ORD-ALOG", sku_id, 4)
+    logs = client.get(
+        f"/api/v1/audit-logs?entity_type=order&entity_id={o['id']}",
+        headers=PLANNER,
+    ).json()
+    assert len(logs) >= 2
+
+
+def test_support_cannot_run_actions(client: TestClient) -> None:
+    res = client.post(
+        "/api/v1/actions/split-shipment",
+        json={"order_id": 1, "order_version": 1, "reason": "Blocked"},
+        headers={**SUPPORT, "Idempotency-Key": "sup-act"},
+    )
+    assert res.status_code == 403

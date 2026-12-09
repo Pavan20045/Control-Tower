@@ -28,7 +28,7 @@ def test_engine() -> Generator[Engine, None, None]:
     alembic_cfg.set_main_option("sqlalchemy.url", TEST_DATABASE_URL)
     command.upgrade(alembic_cfg, "head")
 
-    engine = create_engine(TEST_DATABASE_URL, pool_pre_ping=True)
+    engine = create_engine(TEST_DATABASE_URL, isolation_level="READ COMMITTED", pool_pre_ping=True)
     yield engine
     engine.dispose()
 

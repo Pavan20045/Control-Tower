@@ -3,6 +3,7 @@ from datetime import date, datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.engine.types import SourceType
+from app.models.exceptions import ExceptionType, Severity
 from app.models.orders import OrderStatus, Priority
 
 
@@ -95,6 +96,17 @@ class ShipmentResponse(BaseModel):
     actor: str
 
 
+class LineExceptionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    exception_type: ExceptionType
+    severity: Severity
+    risk_score: int
+    message: str
+    first_detected_at: datetime
+
+
 class OrderLineDetailResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -105,10 +117,12 @@ class OrderLineDetailResponse(BaseModel):
     preferred_location_id: int | None
     manual_promised_date: date | None
     manual_override_reason: str | None
+    effective_promise: date | None = None
     canceled_at: datetime | None
     plan: LinePlanResponse | None = None
     allocations: list[AllocationResponse] = []
     shipments: list[ShipmentResponse] = []
+    open_exceptions: list[LineExceptionResponse] = []
 
 
 class OrderSummaryResponse(BaseModel):
@@ -129,5 +143,27 @@ class OrderSummaryResponse(BaseModel):
     updated_at: datetime
 
 
+class OrderListItemResponse(BaseModel):
+    id: int
+    order_number: str
+    customer_name: str
+    priority: Priority
+    status: OrderStatus
+    requested_ship_date: date | None
+    promised_date: date | None
+    risk_score: int
+    open_exception_types: list[ExceptionType]
+    version: int
+    created_at: datetime
+
+
+class OrderListResponse(BaseModel):
+    items: list[OrderListItemResponse]
+    total: int
+    page: int
+    page_size: int
+
+
 class OrderDetailResponse(OrderSummaryResponse):
+    order_risk: int = 0
     lines: list[OrderLineDetailResponse] = []
