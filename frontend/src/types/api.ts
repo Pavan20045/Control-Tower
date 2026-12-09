@@ -1,0 +1,162 @@
+export type Role = "planner" | "support";
+export type Priority = "HIGH" | "MED" | "LOW";
+export type OrderStatus =
+  "DRAFT" | "CONFIRMED" | "FULFILLING" | "PARTIALLY_SHIPPED" | "SHIPPED" | "CANCELED";
+export type ExceptionType =
+  "LATE_PROMISE" | "BACKORDER" | "DELAYED_RECEIPT" | "CANCELED_RECEIPT" | "HIGH_PRIORITY_SHORTAGE";
+export type Severity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
+export type SourceType = "ON_HAND" | "RECEIPT";
+export type TimelineKind = "ON_HAND" | "RECEIPT" | "ALLOCATION" | "BACKORDER";
+
+export interface ApiErrorBody {
+  error: {
+    code: string;
+    message: string;
+    details: Record<string, unknown> | null;
+    request_id: string | null;
+  };
+}
+
+export interface Sku {
+  id: number;
+  sku_code: string;
+  name: string;
+  unit_of_measure: string | null;
+  lead_time_days: number;
+  version: number;
+}
+
+export interface Location {
+  id: number;
+  code: string;
+  name: string;
+  timezone: string;
+  version: number;
+}
+
+export interface OrderListItem {
+  id: number;
+  order_number: string;
+  customer_name: string;
+  priority: Priority;
+  status: OrderStatus;
+  requested_ship_date: string | null;
+  promised_date: string | null;
+  risk_score: number;
+  open_exception_types: ExceptionType[];
+  version: number;
+  created_at: string;
+}
+
+export interface OrderListResponse {
+  items: OrderListItem[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface LinePlan {
+  planned_location_id: number | null;
+  allocated_qty: number;
+  backordered_qty: number;
+  promised_ship_date: string | null;
+  promise_reason: string;
+  is_preview: boolean;
+}
+
+export interface Allocation {
+  id: number;
+  location_id: number;
+  source_type: SourceType;
+  receipt_id: number | null;
+  qty: number;
+  available_date: string;
+}
+
+export interface Shipment {
+  id: number;
+  location_id: number;
+  qty: number;
+  shipped_at: string;
+  actor: string;
+}
+
+export interface LineException {
+  id: number;
+  exception_type: ExceptionType;
+  severity: Severity;
+  risk_score: number;
+  message: string;
+  first_detected_at: string;
+}
+
+export interface OrderLineDetail {
+  id: number;
+  sku_id: number;
+  requested_qty: number;
+  shipped_qty: number;
+  preferred_location_id: number | null;
+  manual_promised_date: string | null;
+  manual_override_reason: string | null;
+  effective_promise: string | null;
+  canceled_at: string | null;
+  plan: LinePlan | null;
+  allocations: Allocation[];
+  shipments: Shipment[];
+  open_exceptions: LineException[];
+}
+
+export interface OrderDetail {
+  id: number;
+  order_number: string;
+  customer_name: string;
+  priority: Priority;
+  status: OrderStatus;
+  requested_ship_date: string | null;
+  preferred_location_id: number | null;
+  confirmed_at: string | null;
+  canceled_at: string | null;
+  cancel_reason: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+  order_risk: number;
+  lines: OrderLineDetail[];
+}
+
+export interface TimelineEvent {
+  date: string | null;
+  kind: TimelineKind;
+  location_id: number | null;
+  qty: number;
+  reference: string;
+  status: string;
+  running_balance: number;
+}
+
+export type ReceiptStatus = "PLANNED" | "IN_TRANSIT" | "RECEIVED" | "CANCELED";
+
+export interface InventoryBalance {
+  id: number;
+  sku_id: number;
+  location_id: number;
+  on_hand_qty: number;
+  version: number;
+  updated_at: string;
+}
+
+export interface Receipt {
+  id: number;
+  receipt_code: string;
+  sku_id: number;
+  location_id: number;
+  quantity: number;
+  expected_arrival_time: string;
+  original_expected_arrival_time: string;
+  status: ReceiptStatus;
+  received_at: string | null;
+  canceled_at: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}

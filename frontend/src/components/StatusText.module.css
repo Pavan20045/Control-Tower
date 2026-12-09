@@ -1,0 +1,27 @@
+.badge {
+  display: inline-block;
+  padding: 0.15rem 0.5rem;
+  border-radius: 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.ok {
+  color: var(--status-ok-fg);
+  background: var(--status-ok-bg);
+}
+
+.warn {
+  color: var(--status-warn-fg);
+  background: var(--status-warn-bg);
+}
+
+.danger {
+  color: var(--status-danger-fg);
+  background: var(--status-danger-bg);
+}
+
+.neutral {
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+}

@@ -90,7 +90,7 @@ def _choose_location(
     preferred_location_id: int | None,
     locations_by_code: list[LocationInput],
     buckets: dict[int, list[SupplyBucket]],
-) -> int:
+) -> int | None:
     """Select the single fulfillment location for a line."""
     if preferred_location_id is not None:
         return preferred_location_id
@@ -110,6 +110,8 @@ def _choose_location(
     if partial:
         partial.sort()
         return partial[0][3]
+    if not locations_by_code:
+        return None
     return locations_by_code[0].location_id
 
 
@@ -180,6 +182,18 @@ def allocate_sku(
             continue
 
         chosen_loc = _choose_location(need, line.preferred_location_id, locations_by_code, buckets)
+        if chosen_loc is None:
+            plans.append(
+                LinePlan(
+                    line_id=line.line_id,
+                    planned_location_id=None,
+                    allocated_qty=0,
+                    backordered_qty=need,
+                    promised_ship_date=None,
+                    promise_reason=build_promise_reason(need, 0, need, None, None),
+                )
+            )
+            continue
         allocs, allocated_qty, last_date, latest_receipt = _consume_buckets(
             line.line_id, chosen_loc, need, buckets.get(chosen_loc, [])
         )

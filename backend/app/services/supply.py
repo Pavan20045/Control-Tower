@@ -11,6 +11,7 @@ from app.models.supply import InventoryTxType, Receipt, ReceiptStatus
 from app.repositories.catalog import LocationRepository, SkuRepository
 from app.repositories.supply import InventoryRepository, ReceiptRepository, lock_skus
 from app.schemas.supply import (
+    ReceiptBulkCreate,
     ReceiptCreate,
     ReceiptTransitionRequest,
     ReceiptUpdate,
@@ -73,6 +74,43 @@ class SupplyService:
         recompute_skus(self.db, [data.sku_id])
         return receipt
 
+    def bulk_create_receipts(self, data: ReceiptBulkCreate, user: User) -> list[int]:
+        """Create multiple PLANNED receipts atomically in one transaction with one recompute."""
+        try:
+            for item in data.receipts:
+                if not self.sku_repo.get_by_id(item.sku_id):
+                    raise NotFoundError(f"SKU {item.sku_id} not found")
+                if not self.loc_repo.get_by_id(item.location_id):
+                    raise NotFoundError(f"Location {item.location_id} not found")
+                if self.rec_repo.get_by_code(item.receipt_code) is not None:
+                    raise ConflictError(f"Receipt '{item.receipt_code}' already exists")
+
+            sku_ids = sorted({item.sku_id for item in data.receipts})
+            lock_skus(self.db, sku_ids)
+            created_ids: list[int] = []
+            for item in data.receipts:
+                rec = self.rec_repo.create(
+                    receipt_code=item.receipt_code,
+                    sku_id=item.sku_id,
+                    location_id=item.location_id,
+                    quantity=item.quantity,
+                    expected_arrival_time=item.expected_arrival_time,
+                )
+                record_audit(
+                    self.db,
+                    user=user,
+                    action="RECEIPT_CREATE",
+                    entity_type="receipt",
+                    entity_id=rec.id,
+                    after_json={"receipt_code": rec.receipt_code, "quantity": rec.quantity},
+                )
+                created_ids.append(rec.id)
+            recompute_skus(self.db, sku_ids)
+            return created_ids
+        except Exception:
+            self.db.rollback()
+            raise
+
     def update_receipt(self, receipt_id: int, data: ReceiptUpdate, user: User) -> Receipt:
         """Edit expected_arrival_time or quantity on a PLANNED/IN_TRANSIT receipt."""
         receipt = self.get_receipt(receipt_id)
@@ -117,8 +155,6 @@ class SupplyService:
             reason=data.reason,
         )
         recompute_skus(self.db, [receipt.sku_id])
-        self.db.commit()
-        self.db.refresh(receipt)
         return receipt
 
     def ship_in_transit(

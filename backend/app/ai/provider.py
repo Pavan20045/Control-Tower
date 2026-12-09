@@ -1,0 +1,136 @@
+import json
+import re
+from typing import Any, Protocol
+
+import httpx
+
+from app.core.config import settings
+
+
+class AIProvider(Protocol):
+    """Minimal LLM provider interface."""
+
+    def complete(self, system_prompt: str, user_prompt: str) -> str: ...
+
+
+class ProviderTransientError(Exception):
+    """Raised on timeout, network error, 429, or 5xx from the LLM provider."""
+
+
+class MockAIProvider:
+    """Deterministic offline provider for tests and local dev without an API key."""
+
+    def complete(self, system_prompt: str, user_prompt: str) -> str:
+        if "Summarize why this order needs attention" in system_prompt:
+            return self._summarize_exception(user_prompt)
+        return self._parse_planner_note(user_prompt)
+
+    def _parse_planner_note(self, user_prompt: str) -> str:
+        note = user_prompt.split("NOTE:\n", 1)[-1]
+        actions: list[dict[str, Any]] = []
+
+        for m in re.finditer(r"([\w-]+)\s+slips?\s+by\s+(\d+)\s+days?", note, re.IGNORECASE):
+            actions.append(
+                {
+                    "type": "DELAY_RECEIPT",
+                    "receipt_code": m.group(1),
+                    "days": int(m.group(2)),
+                    "confidence": 0.92,
+                    "explanation": f"Delay {m.group(1)} by {m.group(2)} days",
+                }
+            )
+        for m in re.finditer(r"expedite\s+([\w-]+)\s+by\s+(\d+)\s+days?", note, re.IGNORECASE):
+            actions.append(
+                {
+                    "type": "EXPEDITE_RECEIPT",
+                    "receipt_code": m.group(1),
+                    "days": int(m.group(2)),
+                    "confidence": 0.9,
+                    "explanation": f"Expedite {m.group(1)} by {m.group(2)} days",
+                }
+            )
+        moved_order: str | None = None
+        for m in re.finditer(r"move\s+order\s+#?([\w-]+)\s+to\s+([\w-]+)", note, re.IGNORECASE):
+            moved_order = m.group(1)
+            actions.append(
+                {
+                    "type": "REASSIGN_LOCATION",
+                    "order_number": moved_order,
+                    "location_code": m.group(2),
+                    "confidence": 0.88,
+                    "explanation": f"Move order {moved_order} to {m.group(2)}",
+                }
+            )
+        if re.search(r"\bpartial\b", note, re.IGNORECASE):
+            order_match = re.search(r"order\s+#?([\w-]+)", note, re.IGNORECASE)
+            ord_num = order_match.group(1) if order_match else moved_order
+            if ord_num:
+                actions.append(
+                    {
+                        "type": "SPLIT_SHIPMENT",
+                        "order_number": ord_num,
+                        "confidence": 0.85,
+                        "explanation": f"Split shipment for order {ord_num}",
+                    }
+                )
+        return json.dumps({"actions": actions})
+
+    def _summarize_exception(self, user_prompt: str) -> str:
+        facts = json.loads(user_prompt)
+        order_num = facts.get("order", {}).get("order_number", "Order")
+        excs = facts.get("open_exceptions", [])
+        types = ", ".join(e.get("type", "") for e in excs) or "exceptions"
+        return json.dumps(
+            {
+                "what_happened": f"{order_num} has open exceptions: {types}.",
+                "current_plan": f"{len(facts.get('line_plans', []))} line(s) evaluated.",
+                "next_best_actions": [
+                    "Review inbound receipts or reassign fulfillment location if available."
+                ],
+            }
+        )
+
+
+class OpenAIProvider:
+    """OpenAI-compatible chat completions provider over HTTPX."""
+
+    def __init__(self, api_key: str, model: str, base_url: str, timeout: float) -> None:
+        self.api_key = api_key
+        self.model = model
+        self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
+
+    def complete(self, system_prompt: str, user_prompt: str) -> str:
+        headers = {"Authorization": f"Bearer {self.api_key}"}
+        payload = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "temperature": 0,
+        }
+        try:
+            with httpx.Client(timeout=self.timeout) as client:
+                resp = client.post(
+                    f"{self.base_url}/chat/completions", headers=headers, json=payload
+                )
+        except (httpx.TimeoutException, httpx.NetworkError) as exc:
+            raise ProviderTransientError(str(exc)) from exc
+
+        if resp.status_code == 429 or resp.status_code >= 500:
+            raise ProviderTransientError(f"Provider HTTP {resp.status_code}")
+        resp.raise_for_status()
+        data = resp.json()
+        return str(data["choices"][0]["message"]["content"])
+
+
+def get_ai_provider() -> AIProvider:
+    if settings.ai_provider == "openai":
+        return OpenAIProvider(
+            api_key=settings.ai_api_key,
+            model=settings.ai_model,
+            base_url=settings.ai_base_url,
+            timeout=settings.ai_timeout_seconds,
+        )
+    return MockAIProvider()

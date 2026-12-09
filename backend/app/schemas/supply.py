@@ -55,6 +55,10 @@ class ReceiptCreate(BaseModel):
     expected_arrival_time: datetime
 
 
+class ReceiptBulkCreate(BaseModel):
+    receipts: list[ReceiptCreate] = Field(min_length=1, max_length=100)
+
+
 class ReceiptUpdate(BaseModel):
     expected_arrival_time: datetime | None = None
     quantity: int | None = Field(default=None, gt=0)

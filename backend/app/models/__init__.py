@@ -1,3 +1,4 @@
+from app.models.ai import AiInteraction, AiProposal
 from app.models.audit import AuditLog
 from app.models.catalog import Location, Sku, SkuLock
 from app.models.exceptions import OrderException
@@ -6,6 +7,8 @@ from app.models.orders import Allocation, LinePlan, Order, OrderLine, Shipment
 from app.models.supply import InventoryBalance, InventoryTransaction, Receipt, ReceiptEvent
 
 __all__ = [
+    "AiInteraction",
+    "AiProposal",
     "Allocation",
     "AuditLog",
     "IdempotencyKey",

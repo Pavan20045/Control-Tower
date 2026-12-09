@@ -1,0 +1,42 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.headerCard {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+}
+
+.title {
+  margin: 0;
+}
+
+.sub {
+  margin: 0.25rem 0 0;
+  color: var(--text-secondary);
+}
+
+.rowBtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.errorBanner {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  background: var(--status-danger-bg);
+  color: var(--status-danger-fg);
+  border: 1px solid var(--status-danger-fg);
+  border-radius: 6px;
+  font-weight: 600;
+}

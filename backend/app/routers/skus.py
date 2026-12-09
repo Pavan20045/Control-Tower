@@ -1,6 +1,6 @@
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Query
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
@@ -10,6 +10,7 @@ from app.core.database import get_db
 from app.schemas.catalog import SkuCreate, SkuResponse, SkuUpdate
 from app.services.catalog import SkuService
 from app.services.idempotency import run_idempotent
+from app.services.timeline import TimelineEvent, get_sku_timeline
 
 router = APIRouter(prefix="/skus", tags=["skus"])
 
@@ -43,6 +44,17 @@ def create_sku(
         status_code=201,
         action=_action,
     )
+
+
+@router.get("/{sku_id}/timeline", response_model=list[TimelineEvent])
+def get_timeline(
+    sku_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_user)],
+    location_ids: str | None = Query(default=None),
+) -> list[TimelineEvent]:
+    loc_list = [int(x) for x in location_ids.split(",") if x.strip()] if location_ids else None
+    return get_sku_timeline(db, sku_id, loc_list)
 
 
 @router.get("/{sku_id}", response_model=SkuResponse)

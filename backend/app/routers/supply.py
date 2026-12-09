@@ -11,6 +11,7 @@ from app.models.supply import ReceiptStatus
 from app.schemas.supply import (
     InventoryAdjustRequest,
     InventoryBalanceResponse,
+    ReceiptBulkCreate,
     ReceiptCreate,
     ReceiptResponse,
     ReceiptTransitionRequest,
@@ -103,6 +104,27 @@ def create_receipt(
     )
 
 
+@router.post("/receipts/bulk", status_code=201)
+def bulk_create_receipts(
+    payload: ReceiptBulkCreate,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_planner)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> JSONResponse:
+    def _action() -> dict[str, Any]:
+        ids = SupplyService(db).bulk_create_receipts(payload, user=user)
+        return {"created_ids": ids}
+
+    return run_idempotent(
+        db=db,
+        idempotency_key=idempotency_key,
+        endpoint="POST /api/v1/receipts/bulk",
+        payload=payload,
+        status_code=201,
+        action=_action,
+    )
+
+
 @router.get("/receipts/{receipt_id}", response_model=ReceiptResponse)
 def get_receipt(
     receipt_id: int,
@@ -119,9 +141,10 @@ def update_receipt(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_planner)],
 ) -> ReceiptResponse:
-    return ReceiptResponse.model_validate(
-        SupplyService(db).update_receipt(receipt_id, payload, user=user)
-    )
+    rec = SupplyService(db).update_receipt(receipt_id, payload, user=user)
+    db.commit()
+    db.refresh(rec)
+    return ReceiptResponse.model_validate(rec)
 
 
 @router.post("/receipts/{receipt_id}/ship-in-transit", response_model=ReceiptResponse)

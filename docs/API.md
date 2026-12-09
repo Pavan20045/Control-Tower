@@ -37,3 +37,18 @@ Search, filter, sort, and paginate orders in MySQL. Accessible to `planner` and 
   "page_size": 20
 }
 ```
+
+---
+
+## AI Endpoints (`/api/v1/ai`)
+
+All `POST` endpoints require `Idempotency-Key`.
+
+- **`POST /api/v1/ai/proposals`** (`planner` only) — Body: `{"note": "1-2000 chars"}`. Returns `201` with `AiProposalResponse` (parsed actions + dry-run `preview` + `entity_versions`). Rate-limited (`429` + `Retry-After`); `502` on invalid JSON; `503` on provider/breaker failure.
+- **`GET /api/v1/ai/proposals`** (`planner` only) — Paginated list (`page`, `page_size`).
+- **`GET /api/v1/ai/proposals/{id}`** (`planner` only) — Single proposal detail.
+- **`POST /api/v1/ai/proposals/{id}/preview`** (`planner` only) — Body: `{"action_indices": [int]}`. Re-runs savepoint dry-run for the selected subset.
+- **`POST /api/v1/ai/proposals/{id}/confirm`** (`planner` only) — Applies selected actions atomically (`200`). Returns `409` if already decided, entity versions changed, or resulting plans differ from preview.
+- **`POST /api/v1/ai/proposals/{id}/reject`** (`planner` only) — Marks proposal `REJECTED` (`200`).
+- **`POST /api/v1/ai/orders/{order_id}/exception-summary`** (`planner` and `support`) — Advisory `{what_happened, current_plan, next_best_actions}` (`200`), or `422` if order has no open exceptions.
+- **`GET /api/v1/ai/interactions`** (`planner` only) — Paginated `ai_interactions` audit log.

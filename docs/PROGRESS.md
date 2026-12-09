@@ -1,5 +1,11 @@
 # Project Progress — Supply Chain Order Promising & Inventory Control Tower
 
+## Project Rules
+- Stack only: FastAPI, SQLAlchemy, Alembic, MySQL 8, pytest, httpx; Frontend: React, TypeScript, Redux Toolkit, Vite. No other infrastructure.
+- Layers: `routers` -> `services` -> `repositories`; `engine/` is pure.
+- Every mutating `POST` needs `Idempotency-Key`. Updates check `version`. Mutations are audited. Lock `sku_locks` ascending. Isolation is `READ COMMITTED`.
+- Files < 300 lines, functions < 50 lines. No unused code. No secrets in code or docs.
+
 ## Phase Status
 
 | Phase | Name | Status | Commit |
@@ -12,37 +18,35 @@
 | 5 | Orders (CRUD, lines, state machine, recompute, `line_plans` + `allocations`) | Done | `b713e99` |
 | 6 | Exceptions & Planner Actions + Audit Log | Done | (pending commit) |
 | 7 | Search, Filters, Sorting, Pagination | Done | (pending commit) |
-| 8 | AI Features (provider interface, mock, resilience, confirm flow) | **Next** | — |
-| 9 | Frontend (Vite + React + TS + Redux Toolkit) | Pending | — |
-| 10 | Seed Data Script (one-command reset + seed) | Pending | — |
-| 11 | Hardening (concurrent edits, bulk endpoints) | Pending | — |
-| 12 | Documentation (`README.md` + `docs/`) | Pending | — |
+| 8 | AI Features (provider interface, mock, resilience, preview/confirm, summary) | Done | (pending commit) |
+| 9A | Frontend Foundation & Orders (`/orders`, `/orders/:id`, `GET /skus/{id}/timeline`) | Done | (pending commit) |
+| 9B | Frontend Supply Management (`/supply`: On-Hand Inventory & Inbound Receipts) | Done | (pending commit) |
+| 9C | Frontend Remaining Pages (SKUs, Locations, Exceptions, AI Review, Audit Log) | **Next** | — |
+| 10 | Seed Data Script (`backend/scripts/seed.py`) | Done | (pending commit) |
+| 11 | Hardening (`POST /receipts/bulk`, concurrency & invariant tests) | Done | (pending commit) |
+| 12 | Documentation (`README.md` + `docs/`) | Done | (this commit) |
 
 ---
 
 ## Completed Phases Summary
 
-- **Phase 1**: FastAPI app (`app/main.py`), env `Settings` (`app/core/config.py`), SQLAlchemy + MySQL (`app/core/database.py`), Bearer auth stub (`app/core/auth.py`), structured JSON logging + `X-Request-ID` (`app/core/logging.py`), centralized `DomainError` + `IntegrityError` mapping (`app/core/errors.py`), `GET /api/v1/health` (`SELECT 1`), MySQL `scp_test` pytest fixture (`tests/conftest.py`).
-- **Phase 2**: `skus`, `sku_locks`, `locations`, `idempotency_keys` (`app/models/catalog.py`, `app/models/idempotency.py`), `run_idempotent` (`app/services/idempotency.py`), CRUD routers (`app/routers/skus.py`, `app/routers/locations.py`) with `version` optimistic locking and `planner`/`support` RBAC.
-- **Phase 3**: `inventory_balances`, `inventory_transactions`, `receipts`, `receipt_events`, `audit_log` (`app/models/supply.py`, `app/models/audit.py`), `lock_skus` (`SELECT ... FOR UPDATE`), `record_audit` (`app/services/audit.py`), `SupplyService` + `app/routers/supply.py` (adjust, create, edit, `ship-in-transit`, idempotent `receive`, `cancel`).
-- **Phase 4**: Pure deterministic engine (`app/engine/types.py`, `app/engine/reasons.py`, `app/engine/allocation.py`, `app/engine/atp.py`) with 22 unit tests and `docs/ALLOCATION_ENGINE.md`.
+- **Phases 1–5**: Core FastAPI skeleton, Catalog (`skus`, `sku_locks`, `locations`), Supply (`inventory_balances`, `inventory_transactions`, `receipts`, `receipt_events`, `audit_log`), Pure deterministic allocation & ATP engine (`app/engine/`), Orders + `RecomputeService` (`line_plans`, `allocations`, `shipments`).
+- **Phase 6**: `order_exceptions` lifecycle (`services/exceptions.py`), planner actions (`services/actions.py`, `routers/exceptions.py`), and `GET /audit-logs`.
+- **Phase 7**: `READ COMMITTED` isolation, ship & line-completion fixes, and DB-side order search/filter/sort/pagination (`repositories/order_search.py`).
+- **Phase 8**: `ai_interactions` + `ai_proposals` (`models/ai.py`), provider + resilience (`app/ai/`), savepoint preview & version/plan-guarded confirm (`services/ai_preview.py`, `services/ai_proposals.py`), advisory exception summary (`services/ai_summary.py`), and `routers/ai.py`.
 
 ---
 
 ## Tests & Setup
 
-**Current tests**: `88 passed` (`66` API tests against MySQL `scp_test` + `22` unit tests).
+**Current tests**: `106 passed` backend (`84` API tests against MySQL `scp_test` + `22` unit tests) + `14 passed` frontend (Vitest).
 
 ```powershell
-# Setup
-python -m venv backend\.venv
-backend\.venv\Scripts\pip install -e "backend[dev]"
-copy .env.example .env  # set DATABASE_URL and TEST_DATABASE_URL
+# Seed (development only, from backend/)
+Push-Location backend; .\.venv\Scripts\python -m scripts.seed; Pop-Location
+```
 
-# Migrate & Run
-Push-Location backend; .\.venv\Scripts\alembic upgrade head; Pop-Location
-backend\.venv\Scripts\uvicorn app.main:app --app-dir backend --reload
-
+```powershell
 # Verify
 backend\.venv\Scripts\ruff check backend\app backend\tests
 backend\.venv\Scripts\ruff format --check backend\app backend\tests
@@ -51,11 +55,8 @@ $env:TEST_DATABASE_URL="mysql+pymysql://scp_user:<password>@localhost:3306/scp_t
 backend\.venv\Scripts\pytest backend\tests
 ```
 
----
-
-## Next Step: Phase 5 (Orders)
-Implement `orders`, `order_lines`, `line_plans`, `allocations`, and `shipments` tables + migrations, `OrderService` + `RecomputeService` (lock `sku_locks` ascending, replace `line_plans`/`allocations` atomically per SKU), state machine (`confirm`, `release`, `ship`, `cancel`), `Idempotency-Key` on all mutating `POST`s, `version` on all updates, and `audit_log` on every mutation.
-
-## Known Gaps / TODOs
-- GitHub remote not yet configured (`git remote add origin <YOUR_GITHUB_REPO_URL> ; git branch -M main ; git push -u origin main`).
-- `GET /api/v1/atp` endpoint will be wired in Phase 5 alongside `RecomputeService`.
+## Remaining Phases
+- **Phase 9**: Frontend (Vite + React + TS + Redux Toolkit)
+- **Phase 10**: Seed Data Script (one-command reset + seed)
+- **Phase 11**: Hardening (concurrent edits, bulk endpoints)
+- **Phase 12**: Documentation (`README.md` + `docs/`)

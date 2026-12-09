@@ -58,6 +58,16 @@ class RateLimitError(DomainError):
         self.retry_after = retry_after
 
 
+class BadGatewayError(DomainError):
+    status_code = 502
+    code = "BAD_GATEWAY"
+
+
+class ServiceUnavailableError(DomainError):
+    status_code = 503
+    code = "SERVICE_UNAVAILABLE"
+
+
 def register_error_handlers(app: FastAPI) -> None:
     """Register centralized exception handlers on the FastAPI application."""
 

@@ -1,0 +1,42 @@
+.box {
+  padding: 2rem;
+  text-align: center;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+}
+
+.title {
+  margin: 0 0 0.25rem;
+  font-weight: 600;
+}
+
+.muted {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.errorBox {
+  padding: 1.25rem;
+  background: var(--status-danger-bg);
+  border: 1px solid var(--status-danger-fg);
+  border-radius: 6px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+.errorText {
+  margin: 0;
+  color: var(--status-danger-fg);
+  font-weight: 600;
+}
+
+.retryBtn {
+  padding: 0.4rem 0.9rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--status-danger-fg);
+  color: var(--status-danger-fg);
+  border-radius: 4px;
+}

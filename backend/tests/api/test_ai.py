@@ -1,0 +1,379 @@
+import contextlib
+from datetime import datetime, timedelta
+from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.ai.provider import ProviderTransientError
+from app.ai.resilience import CircuitBreaker, TokenBucketLimiter, call_with_retry
+from app.core.clock import today_utc
+from app.core.errors import RateLimitError, ServiceUnavailableError
+from app.models.ai import AiDecision, AiInteraction
+from app.models.audit import AuditLog
+from app.models.orders import Order
+from app.models.supply import Receipt
+
+PLANNER = {"Authorization": "Bearer planner-token"}
+SUPPORT = {"Authorization": "Bearer support-token"}
+
+
+def _seed_ai_scenario(client: TestClient) -> tuple[int, int, int, int]:
+    sku = client.post(
+        "/api/v1/skus",
+        json={"sku_code": "SKU-AI", "name": "AI Widget"},
+        headers={**PLANNER, "Idempotency-Key": "ai-sku"},
+    ).json()
+    loc1 = client.post(
+        "/api/v1/locations",
+        json={"code": "TX", "name": "Texas"},
+        headers={**PLANNER, "Idempotency-Key": "ai-l1"},
+    ).json()
+    loc2 = client.post(
+        "/api/v1/locations",
+        json={"code": "NJ", "name": "New Jersey"},
+        headers={**PLANNER, "Idempotency-Key": "ai-l2"},
+    ).json()
+    client.post(
+        "/api/v1/inventory/adjust",
+        json={
+            "sku_id": sku["id"],
+            "location_id": loc2["id"],
+            "delta_qty": 4,
+            "reason": "seed",
+            "version": 0,
+        },
+        headers={**PLANNER, "Idempotency-Key": "ai-oh"},
+    )
+    # NJ has 4 on-hand + PO-23 arriving day 6 (total 9)
+    client.post(
+        "/api/v1/receipts",
+        json={
+            "receipt_code": "PO-23",
+            "sku_id": sku["id"],
+            "location_id": loc2["id"],
+            "quantity": 5,
+            "expected_arrival_time": (datetime.now() + timedelta(days=6)).isoformat(),
+        },
+        headers={**PLANNER, "Idempotency-Key": "ai-rec-nj"},
+    )
+    # TX has PO-22 arriving day 3; if delayed by 5 days -> day 8 (worse than NJ day 6)
+    rec = client.post(
+        "/api/v1/receipts",
+        json={
+            "receipt_code": "PO-22",
+            "sku_id": sku["id"],
+            "location_id": loc1["id"],
+            "quantity": 10,
+            "expected_arrival_time": (datetime.now() + timedelta(days=3)).isoformat(),
+        },
+        headers={**PLANNER, "Idempotency-Key": "ai-rec"},
+    ).json()
+    ord_d = client.post(
+        "/api/v1/orders",
+        json={
+            "order_number": "A104",
+            "customer_name": "Acme",
+            "priority": "HIGH",
+            "preferred_location_id": loc1["id"],
+            "lines": [{"sku_id": sku["id"], "requested_qty": 6}],
+        },
+        headers={**PLANNER, "Idempotency-Key": "ai-ord"},
+    ).json()
+    client.post(
+        f"/api/v1/orders/{ord_d['id']}/confirm",
+        json={"version": 1},
+        headers={**PLANNER, "Idempotency-Key": "ai-conf"},
+    )
+    return int(sku["id"]), int(loc1["id"]), int(rec["id"]), int(ord_d["id"])
+
+
+def test_planner_note_parse_preview_and_confirm(client: TestClient, db_session: Session) -> None:
+    _, _, rec_id, ord_id = _seed_ai_scenario(client)
+    rec_before = db_session.get(Receipt, rec_id)
+    assert rec_before is not None
+    orig_eta = rec_before.expected_arrival_time
+
+    res = client.post(
+        "/api/v1/ai/proposals",
+        json={"note": "PO-22 slips by 5 days, move order A104 to NJ, customer wants partial"},
+        headers={**PLANNER, "Idempotency-Key": "ai-p1"},
+    )
+    assert res.status_code == 201
+    prop = res.json()
+    assert len(prop["actions"]) == 3
+    assert all(a["applicable"] for a in prop["actions"])
+    assert len(prop["preview"]) >= 1
+
+    # Preview changed nothing in DB
+    db_session.expire_all()
+    rec_after_prev = db_session.get(Receipt, rec_id)
+    assert rec_after_prev is not None and rec_after_prev.expected_arrival_time == orig_eta
+
+    # Confirm applies all 3 actions and audits
+    conf = client.post(
+        f"/api/v1/ai/proposals/{prop['id']}/confirm",
+        headers={**PLANNER, "Idempotency-Key": "ai-c1"},
+    )
+    assert conf.status_code == 200
+    assert conf.json()["status"] == "APPLIED"
+    db_session.expire_all()
+    ord_after = db_session.get(Order, ord_id)
+    assert ord_after is not None and ord_after.status.value == "PARTIALLY_SHIPPED"
+    audits = [a.reason or "" for a in db_session.scalars(select(AuditLog))]
+    assert any(f"AI proposal #{prop['id']}:" in r for r in audits)
+
+    # Confirming APPLIED proposal -> 409
+    assert (
+        client.post(
+            f"/api/v1/ai/proposals/{prop['id']}/confirm",
+            headers={**PLANNER, "Idempotency-Key": "ai-c1-again"},
+        ).status_code
+        == 409
+    )
+
+
+def test_preview_subset_sets_edited_decision(client: TestClient, db_session: Session) -> None:
+    _seed_ai_scenario(client)
+    prop = client.post(
+        "/api/v1/ai/proposals",
+        json={"note": "PO-22 slips by 5 days, move order A104 to NJ"},
+        headers={**PLANNER, "Idempotency-Key": "ai-psub"},
+    ).json()
+    prev = client.post(
+        f"/api/v1/ai/proposals/{prop['id']}/preview",
+        json={"action_indices": [0]},
+        headers={**PLANNER, "Idempotency-Key": "ai-psub-prev"},
+    )
+    assert prev.status_code == 200
+    conf = client.post(
+        f"/api/v1/ai/proposals/{prop['id']}/confirm",
+        headers={**PLANNER, "Idempotency-Key": "ai-psub-conf"},
+    )
+    assert conf.status_code == 200
+    inter = db_session.get(AiInteraction, prop["interaction_id"])
+    assert inter is not None and inter.decision == AiDecision.EDITED
+
+
+def test_proposal_stale_version_returns_409(client: TestClient) -> None:
+    _, _, rec_id, _ = _seed_ai_scenario(client)
+    prop = client.post(
+        "/api/v1/ai/proposals",
+        json={"note": "PO-22 slips by 2 days"},
+        headers={**PLANNER, "Idempotency-Key": "ai-p2"},
+    ).json()
+    client.patch(
+        f"/api/v1/receipts/{rec_id}",
+        json={"quantity": 12, "reason": "Manual edit", "version": 1},
+        headers=PLANNER,
+    )
+    conf = client.post(
+        f"/api/v1/ai/proposals/{prop['id']}/confirm",
+        headers={**PLANNER, "Idempotency-Key": "ai-c2"},
+    )
+    assert conf.status_code == 409
+
+
+def test_proposal_changed_plan_returns_409(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_ai_scenario(client)
+    # Set today to future so receipt is overdue, or advance today between preview & confirm
+    base_today = today_utc()
+    monkeypatch.setattr("app.services.planning.today_utc", lambda: base_today)
+    prop = client.post(
+        "/api/v1/ai/proposals",
+        json={"note": "PO-22 slips by 2 days"},
+        headers={**PLANNER, "Idempotency-Key": "ai-cp-1"},
+    ).json()
+    # Advance today past the receipt ETA so resulting plan date differs from preview
+    monkeypatch.setattr("app.services.planning.today_utc", lambda: base_today + timedelta(days=10))
+    conf = client.post(
+        f"/api/v1/ai/proposals/{prop['id']}/confirm",
+        headers={**PLANNER, "Idempotency-Key": "ai-cp-2"},
+    )
+    assert conf.status_code == 409
+
+
+def test_one_failing_action_rolls_back_all(client: TestClient, db_session: Session) -> None:
+    _, _, rec_id, _ = _seed_ai_scenario(client)
+    rec_before = db_session.get(Receipt, rec_id)
+    assert rec_before is not None
+    orig_eta = rec_before.expected_arrival_time
+
+    prop = client.post(
+        "/api/v1/ai/proposals",
+        json={"note": "PO-22 slips by 5 days, move order A104 to NJ"},
+        headers={**PLANNER, "Idempotency-Key": "ai-rb-1"},
+    ).json()
+
+    # Force action 1 (REASSIGN_LOCATION) to fail during confirm while action 0 succeeds
+    with (
+        patch(
+            "app.services.ai_preview.PlannerActionService.reassign_location",
+            side_effect=RuntimeError("boom"),
+        ),
+        pytest.raises(RuntimeError),
+    ):
+        client.post(
+            f"/api/v1/ai/proposals/{prop['id']}/confirm",
+            headers={**PLANNER, "Idempotency-Key": "ai-rb-2"},
+        )
+
+    db_session.expire_all()
+    rec_after = db_session.get(Receipt, rec_id)
+    assert rec_after is not None and rec_after.expected_arrival_time == orig_eta
+
+
+def test_unknown_code_flagged_and_reject(client: TestClient) -> None:
+    _seed_ai_scenario(client)
+    prop = client.post(
+        "/api/v1/ai/proposals",
+        json={"note": "PO-999 slips by 2 days"},
+        headers={**PLANNER, "Idempotency-Key": "ai-p3"},
+    ).json()
+    assert prop["actions"][0]["applicable"] is False
+
+    rej = client.post(
+        f"/api/v1/ai/proposals/{prop['id']}/reject",
+        headers={**PLANNER, "Idempotency-Key": "ai-r3"},
+    )
+    assert rej.status_code == 200
+    assert rej.json()["status"] == "REJECTED"
+
+
+def test_support_rbac_and_exception_summary(client: TestClient) -> None:
+    _, _, _, ord_id = _seed_ai_scenario(client)
+    assert (
+        client.post(
+            "/api/v1/ai/proposals",
+            json={"note": "PO-22 slips by 2 days"},
+            headers={**SUPPORT, "Idempotency-Key": "ai-sup"},
+        ).status_code
+        == 403
+    )
+    summary = client.post(
+        f"/api/v1/ai/orders/{ord_id}/exception-summary",
+        headers={**SUPPORT, "Idempotency-Key": "ai-sum-1"},
+    )
+    assert summary.status_code == 200
+    assert "what_happened" in summary.json()
+
+
+def test_summary_no_exceptions_returns_422(client: TestClient) -> None:
+    sku = client.post(
+        "/api/v1/skus",
+        json={"sku_code": "S-OK", "name": "OK"},
+        headers={**PLANNER, "Idempotency-Key": "sok"},
+    ).json()
+    loc = client.post(
+        "/api/v1/locations",
+        json={"code": "L-OK", "name": "OK"},
+        headers={**PLANNER, "Idempotency-Key": "lok"},
+    ).json()
+    client.post(
+        "/api/v1/inventory/adjust",
+        json={
+            "sku_id": sku["id"],
+            "location_id": loc["id"],
+            "delta_qty": 10,
+            "reason": "ok",
+            "version": 0,
+        },
+        headers={**PLANNER, "Idempotency-Key": "ohok"},
+    )
+    o = client.post(
+        "/api/v1/orders",
+        json={
+            "order_number": "ORD-OK",
+            "customer_name": "C",
+            "priority": "LOW",
+            "lines": [{"sku_id": sku["id"], "requested_qty": 2}],
+        },
+        headers={**PLANNER, "Idempotency-Key": "ook"},
+    ).json()
+    client.post(
+        f"/api/v1/orders/{o['id']}/confirm",
+        json={"version": 1},
+        headers={**PLANNER, "Idempotency-Key": "cok"},
+    )
+    res = client.post(
+        f"/api/v1/ai/orders/{o['id']}/exception-summary",
+        headers={**SUPPORT, "Idempotency-Key": "sum-ok"},
+    )
+    assert res.status_code == 422
+
+
+def test_provider_failure_503_and_invalid_json_502_logged(
+    client: TestClient, db_session: Session
+) -> None:
+    with patch("app.services.ai_proposals.get_ai_provider") as mock_get:
+        mock_get.return_value.complete.side_effect = ProviderTransientError("down")
+        with patch("app.ai.resilience.time.sleep"):
+            r503 = client.post(
+                "/api/v1/ai/proposals",
+                json={"note": "PO-22 slips by 2 days"},
+                headers={**PLANNER, "Idempotency-Key": "ai-503"},
+            )
+        assert r503.status_code == 503
+
+    with patch("app.services.ai_proposals.get_ai_provider") as mock_get:
+        mock_get.return_value.complete.return_value = "not-json"
+        r502 = client.post(
+            "/api/v1/ai/proposals",
+            json={"note": "PO-22 slips by 2 days"},
+            headers={**PLANNER, "Idempotency-Key": "ai-502"},
+        )
+        assert r502.status_code == 502
+
+    interactions = list(db_session.scalars(select(AiInteraction)))
+    assert len(interactions) == 2
+    assert all(i.error is not None for i in interactions)
+
+
+def test_rate_limit_429_returns_retry_after(client: TestClient) -> None:
+    tight = TokenBucketLimiter(rate_per_min=1)
+    with patch("app.services.ai_proposals.ai_limiter", tight):
+        r1 = client.post(
+            "/api/v1/ai/proposals",
+            json={"note": "PO-999 slips by 1 day"},
+            headers={**PLANNER, "Idempotency-Key": "rl-1"},
+        )
+        assert r1.status_code == 201
+        r2 = client.post(
+            "/api/v1/ai/proposals",
+            json={"note": "PO-999 slips by 1 day"},
+            headers={**PLANNER, "Idempotency-Key": "rl-2"},
+        )
+        assert r2.status_code == 429
+        assert "Retry-After" in r2.headers
+
+
+def test_resilience_retries_breaker_and_rate_limit() -> None:
+    breaker = CircuitBreaker(failure_threshold=2, reset_seconds=30.0)
+    calls = 0
+
+    def flaky() -> str:
+        nonlocal calls
+        calls += 1
+        if calls < 2:
+            raise ProviderTransientError("timeout")
+        return "ok"
+
+    assert call_with_retry(flaky, breaker, max_retries=2, sleep_fn=lambda _: None) == "ok"
+
+    def always_fail() -> str:
+        raise ProviderTransientError("500")
+
+    for _ in range(2):
+        with contextlib.suppress(ServiceUnavailableError):
+            call_with_retry(always_fail, breaker, max_retries=0, sleep_fn=lambda _: None)
+    assert not breaker.allow_request()
+
+    limiter = TokenBucketLimiter(rate_per_min=1)
+    limiter.consume("u1")
+    with pytest.raises(RateLimitError) as exc_info:
+        limiter.consume("u1")
+    assert exc_info.value.status_code == 429
