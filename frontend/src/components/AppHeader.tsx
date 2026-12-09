@@ -18,6 +18,9 @@ export function AppHeader() {
         <NavLink to="/supply" className={styles.link}>
           Supply
         </NavLink>
+        <NavLink to="/exceptions" className={styles.link}>
+          Exceptions
+        </NavLink>
       </nav>
       <div className={styles.roleWrap}>
         <label htmlFor="role-select" className={styles.roleLabel}>

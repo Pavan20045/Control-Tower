@@ -11,6 +11,9 @@ const OrderDetailPage = lazy(() =>
 const SupplyPage = lazy(() =>
   import("./pages/SupplyPage").then((m) => ({ default: m.SupplyPage })),
 );
+const ExceptionsPage = lazy(() =>
+  import("./pages/ExceptionsPage").then((m) => ({ default: m.ExceptionsPage })),
+);
 
 export function App() {
   return (
@@ -23,6 +26,7 @@ export function App() {
             <Route path="/orders" element={<OrdersListPage />} />
             <Route path="/orders/:id" element={<OrderDetailPage />} />
             <Route path="/supply" element={<SupplyPage />} />
+            <Route path="/exceptions" element={<ExceptionsPage />} />
           </Routes>
         </Suspense>
       </main>

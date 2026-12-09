@@ -1,0 +1,71 @@
+import { baseApi } from "../../app/baseApi";
+import type { ExceptionItem, ExceptionSummary, ExceptionType, Priority } from "../../types/api";
+
+export interface ExceptionsQueryParams {
+  status?: "open" | "resolved" | "all";
+  type?: ExceptionType;
+  priority?: Priority;
+  page?: number;
+  page_size?: number;
+}
+
+export const exceptionsApi = baseApi.injectEndpoints({
+  endpoints: (builder) => ({
+    getExceptions: builder.query<ExceptionItem[], ExceptionsQueryParams>({
+      query: (params) => {
+        const sp = new URLSearchParams();
+        if (params.status) sp.set("status", params.status);
+        if (params.type) sp.set("type", params.type);
+        if (params.priority) sp.set("priority", params.priority);
+        if (params.page) sp.set("page", String(params.page));
+        if (params.page_size) sp.set("page_size", String(params.page_size));
+        return `/exceptions?${sp.toString()}`;
+      },
+      providesTags: ["exceptions"],
+    }),
+    expediteReceipt: builder.mutation<
+      { receipt_id: number; version: number },
+      {
+        receipt_id: number;
+        receipt_version: number;
+        new_expected_arrival_time: string;
+        reason: string;
+        idempotencyKey: string;
+      }
+    >({
+      query: ({ idempotencyKey, ...body }) => ({
+        url: "/actions/expedite-receipt",
+        method: "POST",
+        body,
+        headers: { "Idempotency-Key": idempotencyKey },
+      }),
+      invalidatesTags: [
+        "exceptions",
+        "orders",
+        "order",
+        "atp",
+        "timeline",
+        "audit",
+        "receipts",
+        "inventory",
+      ],
+    }),
+    getExceptionSummary: builder.mutation<
+      ExceptionSummary,
+      { orderId: number; idempotencyKey: string }
+    >({
+      query: ({ orderId, idempotencyKey }) => ({
+        url: `/ai/orders/${orderId}/exception-summary`,
+        method: "POST",
+        body: {},
+        headers: { "Idempotency-Key": idempotencyKey },
+      }),
+    }),
+  }),
+});
+
+export const {
+  useGetExceptionsQuery,
+  useExpediteReceiptMutation,
+  useGetExceptionSummaryMutation,
+} = exceptionsApi;

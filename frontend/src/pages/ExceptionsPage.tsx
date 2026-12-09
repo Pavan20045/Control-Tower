@@ -1,0 +1,241 @@
+import { useState } from "react";
+import { useSelector } from "react-redux";
+import { Link, useSearchParams } from "react-router-dom";
+import { DataTable, type Column } from "../components/DataTable";
+import { FilterBar } from "../components/FilterBar";
+import { FormField } from "../components/FormField";
+import { StatusText } from "../components/StatusText";
+import { ViewState } from "../components/ViewState";
+import { selectIsPlanner } from "../features/auth/authSlice";
+import {
+  ExpediteReceiptDialog,
+  ExplainExceptionDialog,
+  SplitShipmentDialog,
+} from "../features/exceptions/ExceptionDialogs";
+import {
+  useGetExceptionsQuery,
+  useGetExceptionSummaryMutation,
+} from "../features/exceptions/exceptionsApi";
+import { OverrideDateDialog, ReassignDialog } from "../features/orders/LineActionsDialogs";
+import { useIdempotentKey } from "../hooks/useIdempotentMutation";
+import type { ExceptionItem, ExceptionSummary, ExceptionType, Priority } from "../types/api";
+import { parseApiError } from "../utils/errors";
+import { formatDateTime, formatNumber } from "../utils/format";
+
+export function ExceptionsPage() {
+  const [sp, setSp] = useSearchParams();
+  const isPlanner = useSelector(selectIsPlanner);
+  const status = (sp.get("status") ?? "open") as "open" | "resolved" | "all";
+  const type = (sp.get("type") ?? "") as ExceptionType | "";
+  const priority = (sp.get("priority") ?? "") as Priority | "";
+  const page = Number(sp.get("page") ?? "1");
+
+  const { data, isLoading, isError, error, refetch } = useGetExceptionsQuery({
+    status,
+    type: type || undefined,
+    priority: priority || undefined,
+    page,
+    page_size: 20,
+  });
+
+  const [expediteTarget, setExpediteTarget] = useState<ExceptionItem | null>(null);
+  const [reassignTarget, setReassignTarget] = useState<ExceptionItem | null>(null);
+  const [overrideTarget, setOverrideTarget] = useState<ExceptionItem | null>(null);
+  const [splitOrderId, setSplitOrderId] = useState<number | null>(null);
+
+  const [getSummary, { isLoading: summarizing }] = useGetExceptionSummaryMutation();
+  const { getKey, renewKey } = useIdempotentKey();
+  const [explainOpen, setExplainOpen] = useState(false);
+  const [summaryData, setSummaryData] = useState<ExceptionSummary | null>(null);
+  const [summaryErr, setSummaryErr] = useState<string | null>(null);
+
+  const setParam = (key: string, val: string) => {
+    const next = new URLSearchParams(sp);
+    if (val) next.set(key, val);
+    else next.delete(key);
+    if (key !== "page") next.set("page", "1");
+    setSp(next);
+  };
+
+  const handleExplain = async (orderId: number) => {
+    setExplainOpen(true);
+    setSummaryData(null);
+    setSummaryErr(null);
+    try {
+      const res = await getSummary({ orderId, idempotencyKey: getKey() }).unwrap();
+      renewKey();
+      setSummaryData(res);
+    } catch (err) {
+      setSummaryErr(parseApiError(err).message);
+    }
+  };
+
+  const columns: Column<ExceptionItem>[] = [
+    {
+      key: "order",
+      header: "Order #",
+      render: (e) => <Link to={`/orders/${e.order_id}`}>{e.order_number}</Link>,
+    },
+    { key: "customer", header: "Customer", render: (e) => e.customer_name },
+    { key: "sku", header: "SKU", render: (e) => e.sku_code },
+    { key: "type", header: "Type", render: (e) => e.type },
+    { key: "sev", header: "Severity", render: (e) => <StatusText value={e.severity} /> },
+    { key: "risk", header: "Risk", align: "end", render: (e) => formatNumber(e.risk_score) },
+    { key: "msg", header: "Message", render: (e) => e.message },
+    { key: "det", header: "First Detected", render: (e) => formatDateTime(e.first_detected_at) },
+    {
+      key: "actions",
+      header: "Actions",
+      render: (e) => (
+        <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+          <button type="button" onClick={() => handleExplain(e.order_id)}>
+            Explain
+          </button>
+          {isPlanner && e.resolved_at === null && (
+            <>
+              <button type="button" onClick={() => setExpediteTarget(e)}>
+                Expedite
+              </button>
+              <button type="button" onClick={() => setReassignTarget(e)}>
+                Reassign
+              </button>
+              <button type="button" onClick={() => setOverrideTarget(e)}>
+                Override Date
+              </button>
+              <button type="button" onClick={() => setSplitOrderId(e.order_id)}>
+                Split
+              </button>
+            </>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div>
+      <h1 style={{ margin: "0 0 1rem" }}>Exceptions Queue</h1>
+      <FilterBar>
+        <FormField id="ex-status" label="Status">
+          <select
+            id="ex-status"
+            value={status}
+            onChange={(e) => setParam("status", e.target.value)}
+          >
+            <option value="open">Open</option>
+            <option value="resolved">Resolved</option>
+            <option value="all">All</option>
+          </select>
+        </FormField>
+        <FormField id="ex-type" label="Type">
+          <select id="ex-type" value={type} onChange={(e) => setParam("type", e.target.value)}>
+            <option value="">All</option>
+            {[
+              "LATE_PROMISE",
+              "BACKORDER",
+              "DELAYED_RECEIPT",
+              "CANCELED_RECEIPT",
+              "HIGH_PRIORITY_SHORTAGE",
+            ].map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </FormField>
+        <FormField id="ex-prio" label="Priority">
+          <select
+            id="ex-prio"
+            value={priority}
+            onChange={(e) => setParam("priority", e.target.value)}
+          >
+            <option value="">All</option>
+            <option value="HIGH">HIGH</option>
+            <option value="MED">MED</option>
+            <option value="LOW">LOW</option>
+          </select>
+        </FormField>
+      </FilterBar>
+
+      {isLoading && <ViewState state={{ status: "loading", label: "Loading exceptions..." }} />}
+      {isError && (
+        <ViewState
+          state={{ status: "error", message: parseApiError(error).message, onRetry: refetch }}
+        />
+      )}
+      {!isLoading && !isError && data && data.length === 0 && (
+        <ViewState state={{ status: "empty", title: "No exceptions found" }} />
+      )}
+      {!isLoading && !isError && data && data.length > 0 && (
+        <ViewState
+          state={{
+            status: "ready",
+            children: (
+              <>
+                <DataTable rows={data} columns={columns} getRowKey={(e) => e.id} />
+                <div style={{ display: "flex", gap: "0.5rem", marginBlockStart: "0.75rem" }}>
+                  <button
+                    type="button"
+                    disabled={page <= 1}
+                    onClick={() => setParam("page", String(page - 1))}
+                  >
+                    Previous
+                  </button>
+                  <span>Page {page}</span>
+                  <button
+                    type="button"
+                    disabled={data.length < 20}
+                    onClick={() => setParam("page", String(page + 1))}
+                  >
+                    Next
+                  </button>
+                </div>
+              </>
+            ),
+          }}
+        />
+      )}
+
+      {expediteTarget && (
+        <ExpediteReceiptDialog
+          open
+          orderId={expediteTarget.order_id}
+          lineId={expediteTarget.line_id}
+          onClose={() => setExpediteTarget(null)}
+        />
+      )}
+      {reassignTarget && (
+        <ReassignDialog
+          open
+          orderId={reassignTarget.order_id}
+          orderVersion={1}
+          lineId={reassignTarget.line_id}
+          onClose={() => setReassignTarget(null)}
+        />
+      )}
+      {overrideTarget && (
+        <OverrideDateDialog
+          open
+          orderId={overrideTarget.order_id}
+          orderVersion={1}
+          lineId={overrideTarget.line_id}
+          onClose={() => setOverrideTarget(null)}
+        />
+      )}
+      {splitOrderId !== null && (
+        <SplitShipmentDialog
+          open
+          orderId={splitOrderId}
+          onClose={() => setSplitOrderId(null)}
+        />
+      )}
+      <ExplainExceptionDialog
+        open={explainOpen}
+        summary={summaryData}
+        isLoading={summarizing}
+        error={summaryErr}
+        onClose={() => setExplainOpen(false)}
+      />
+    </div>
+  );
+}

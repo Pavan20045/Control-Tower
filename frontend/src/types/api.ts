@@ -160,3 +160,74 @@ export interface Receipt {
   created_at: string;
   updated_at: string;
 }
+
+export interface ExceptionItem {
+  id: number;
+  order_id: number;
+  order_number: string;
+  customer_name: string;
+  line_id: number;
+  sku_code: string;
+  type: ExceptionType;
+  severity: Severity;
+  risk_score: number;
+  message: string;
+  first_detected_at: string;
+  resolved_at: string | null;
+}
+
+export interface ExceptionSummary {
+  what_happened: string;
+  current_plan: string;
+  next_best_actions: string[];
+}
+
+export interface AuditLogItem {
+  id: number;
+  request_id: string;
+  actor: string;
+  role: string;
+  action: string;
+  entity_type: string;
+  entity_id: number;
+  before_json: Record<string, unknown> | null;
+  after_json: Record<string, unknown> | null;
+  reason: string | null;
+  created_at: string;
+}
+
+export type ProposalStatus = "PENDING" | "APPLIED" | "REJECTED";
+
+export interface AiProposalAction {
+  type: string;
+  receipt_code?: string | null;
+  order_number?: string | null;
+  sku_code?: string | null;
+  location_code?: string | null;
+  days?: number | null;
+  date?: string | null;
+  confidence: number;
+  explanation: string;
+  applicable: boolean;
+  reason_unapplicable: string | null;
+}
+
+export interface AiProposalPreviewItem {
+  line_id: number;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+}
+
+export interface AiProposal {
+  id: number;
+  interaction_id: number;
+  status: ProposalStatus;
+  actions: AiProposalAction[];
+  selected_indices: number[];
+  entity_versions: Record<string, number>;
+  preview: AiProposalPreviewItem[];
+  created_by: string;
+  created_at: string;
+  decided_by: string | null;
+  decided_at: string | null;
+}
