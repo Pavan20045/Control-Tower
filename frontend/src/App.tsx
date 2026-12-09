@@ -14,6 +14,9 @@ const SupplyPage = lazy(() =>
 const ExceptionsPage = lazy(() =>
   import("./pages/ExceptionsPage").then((m) => ({ default: m.ExceptionsPage })),
 );
+const AiReviewPage = lazy(() =>
+  import("./pages/AiReviewPage").then((m) => ({ default: m.AiReviewPage })),
+);
 
 export function App() {
   return (
@@ -27,6 +30,7 @@ export function App() {
             <Route path="/orders/:id" element={<OrderDetailPage />} />
             <Route path="/supply" element={<SupplyPage />} />
             <Route path="/exceptions" element={<ExceptionsPage />} />
+            <Route path="/ai" element={<AiReviewPage />} />
           </Routes>
         </Suspense>
       </main>
