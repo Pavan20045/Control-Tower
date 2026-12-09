@@ -1,0 +1,23 @@
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.core.errors import register_error_handlers
+from app.core.logging import RequestIdMiddleware
+from app.routers import health
+
+app = FastAPI(
+    title="Supply Chain Order Promising & Inventory Control Tower",
+    version="0.1.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+app.add_middleware(RequestIdMiddleware)
+register_error_handlers(app)
+
+app.include_router(health.router, prefix="/api/v1")
