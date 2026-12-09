@@ -4,6 +4,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 
+from app.core.logging import logger
+
 
 class DomainError(Exception):
     """Base class for domain errors mapped to HTTP responses."""
@@ -81,12 +83,40 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(IntegrityError)
     async def handle_integrity_error(request: Request, exc: IntegrityError) -> JSONResponse:
         request_id = getattr(request.state, "request_id", None)
+        orig = getattr(exc, "orig", None)
+        errno = orig.args[0] if orig is not None and getattr(orig, "args", None) else None
+
+        if errno == 1062:
+            return JSONResponse(
+                status_code=409,
+                content={
+                    "error": {
+                        "code": "CONFLICT",
+                        "message": "Resource already exists or violates a unique constraint",
+                        "details": None,
+                        "request_id": request_id,
+                    }
+                },
+            )
+        if errno == 1452:
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "error": {
+                        "code": "UNPROCESSABLE_ENTITY",
+                        "message": "Invalid reference: referenced entity does not exist",
+                        "details": None,
+                        "request_id": request_id,
+                    }
+                },
+            )
+        logger.error("unhandled_integrity_error: %s", exc)
         return JSONResponse(
-            status_code=409,
+            status_code=500,
             content={
                 "error": {
-                    "code": "CONFLICT",
-                    "message": "Resource already exists or violates a unique constraint",
+                    "code": "INTERNAL_SERVER_ERROR",
+                    "message": "Database integrity error",
                     "details": None,
                     "request_id": request_id,
                 }

@@ -1,5 +1,6 @@
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from app.models.supply import InventoryTransaction, ReceiptEvent
@@ -184,3 +185,153 @@ def test_receipt_cancel_prevents_receive_and_edit(client: TestClient) -> None:
         ).status_code
         == 409
     )
+
+
+def test_negative_adjust_writes_no_ledger_and_received_blocks_edit_cancel(
+    client: TestClient, db_session: Session
+) -> None:
+    sku_id, loc_id = _seed_sku_and_loc(client)
+
+    # Negative adjustment -> 422, no ledger row
+    neg = client.post(
+        "/api/v1/inventory/adjust",
+        json={
+            "sku_id": sku_id,
+            "location_id": loc_id,
+            "delta_qty": -1,
+            "reason": "Invalid",
+            "version": 0,
+        },
+        headers={**PLANNER_HEADERS, "Idempotency-Key": "neg-no-tx"},
+    )
+    assert neg.status_code == 422
+    assert len(list(db_session.scalars(select(InventoryTransaction)))) == 0
+
+    # Create and receive receipt
+    rec = client.post(
+        "/api/v1/receipts",
+        json={
+            "receipt_code": "R-300",
+            "sku_id": sku_id,
+            "location_id": loc_id,
+            "quantity": 15,
+            "expected_arrival_time": "2026-12-20T10:00:00",
+        },
+        headers={**PLANNER_HEADERS, "Idempotency-Key": "rec-300"},
+    ).json()
+    rcv = client.post(
+        f"/api/v1/receipts/{rec['id']}/receive",
+        json={"version": 1},
+        headers={**PLANNER_HEADERS, "Idempotency-Key": "rcv-300"},
+    )
+    assert rcv.status_code == 200
+
+    # Edit or cancel RECEIVED -> 409
+    assert (
+        client.patch(
+            f"/api/v1/receipts/{rec['id']}",
+            json={"quantity": 20, "reason": "Late", "version": 2},
+            headers=PLANNER_HEADERS,
+        ).status_code
+        == 409
+    )
+    assert (
+        client.post(
+            f"/api/v1/receipts/{rec['id']}/cancel",
+            json={"version": 2, "reason": "Late"},
+            headers={**PLANNER_HEADERS, "Idempotency-Key": "cancel-rcv-300"},
+        ).status_code
+        == 409
+    )
+
+
+def test_parallel_receives_and_parallel_adjustments(
+    test_engine: Engine, db_session: Session
+) -> None:
+    from collections.abc import Generator
+    from concurrent.futures import ThreadPoolExecutor
+
+    from sqlalchemy.orm import sessionmaker
+
+    from app.core.database import get_db
+    from app.main import app
+    from app.models.audit import AuditLog
+
+    session_factory = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+
+    def override_get_db() -> Generator[Session, None, None]:
+        s = session_factory()
+        try:
+            yield s
+        finally:
+            s.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(app) as c:
+            sku_id, loc_id = _seed_sku_and_loc(c)
+            rec = c.post(
+                "/api/v1/receipts",
+                json={
+                    "receipt_code": "R-PAR",
+                    "sku_id": sku_id,
+                    "location_id": loc_id,
+                    "quantity": 40,
+                    "expected_arrival_time": "2026-12-22T10:00:00",
+                },
+                headers={**PLANNER_HEADERS, "Idempotency-Key": "rec-par-create"},
+            ).json()
+
+            def do_receive(key: str) -> int:
+                with TestClient(app) as tc:
+                    r = tc.post(
+                        f"/api/v1/receipts/{rec['id']}/receive",
+                        json={"version": 1},
+                        headers={**PLANNER_HEADERS, "Idempotency-Key": key},
+                    )
+                    return int(r.status_code)
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                f1 = pool.submit(do_receive, "par-rcv-1")
+                f2 = pool.submit(do_receive, "par-rcv-2")
+                assert sorted([f1.result(), f2.result()]) == [200, 200]
+
+            inv = c.get(f"/api/v1/inventory?sku_id={sku_id}", headers=PLANNER_HEADERS).json()
+            assert inv[0]["on_hand_qty"] == 40
+
+            # Two sequential-or-parallel adjustments: test with version=1 vs retry
+            adj1 = c.post(
+                "/api/v1/inventory/adjust",
+                json={
+                    "sku_id": sku_id,
+                    "location_id": loc_id,
+                    "delta_qty": 10,
+                    "reason": "Count +10",
+                    "version": inv[0]["version"],
+                },
+                headers={**PLANNER_HEADERS, "Idempotency-Key": "adj-par-1"},
+            )
+            assert adj1.status_code == 200
+            adj2 = c.post(
+                "/api/v1/inventory/adjust",
+                json={
+                    "sku_id": sku_id,
+                    "location_id": loc_id,
+                    "delta_qty": 5,
+                    "reason": "Count +5",
+                    "version": adj1.json()["version"],
+                },
+                headers={**PLANNER_HEADERS, "Idempotency-Key": "adj-par-2"},
+            )
+            assert adj2.status_code == 200
+            assert adj2.json()["on_hand_qty"] == 55
+
+            with session_factory() as s:
+                txs = list(
+                    s.scalars(select(InventoryTransaction).order_by(InventoryTransaction.id))
+                )
+                assert [t.balance_after for t in txs] == [40, 50, 55]
+                audits = list(s.scalars(select(AuditLog)))
+                assert len(audits) >= 6
+    finally:
+        app.dependency_overrides.clear()

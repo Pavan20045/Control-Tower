@@ -41,7 +41,7 @@ def adjust_inventory(
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> JSONResponse:
     def _action() -> dict[str, Any]:
-        bal = SupplyService(db).adjust_inventory(payload, actor=user.username)
+        bal = SupplyService(db).adjust_inventory(payload, user=user)
         db.flush()
         db.refresh(bal)
         return dict(jsonable_encoder(InventoryBalanceResponse.model_validate(bal)))
@@ -71,11 +71,11 @@ def list_receipts(
 def create_receipt(
     payload: ReceiptCreate,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(require_planner)],
+    user: Annotated[User, Depends(require_planner)],
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> JSONResponse:
     def _action() -> dict[str, Any]:
-        rec = SupplyService(db).create_receipt(payload)
+        rec = SupplyService(db).create_receipt(payload, user=user)
         db.flush()
         db.refresh(rec)
         return dict(jsonable_encoder(ReceiptResponse.model_validate(rec)))
@@ -104,9 +104,11 @@ def update_receipt(
     receipt_id: int,
     payload: ReceiptUpdate,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(require_planner)],
+    user: Annotated[User, Depends(require_planner)],
 ) -> ReceiptResponse:
-    return ReceiptResponse.model_validate(SupplyService(db).update_receipt(receipt_id, payload))
+    return ReceiptResponse.model_validate(
+        SupplyService(db).update_receipt(receipt_id, payload, user=user)
+    )
 
 
 @router.post("/receipts/{receipt_id}/ship-in-transit", response_model=ReceiptResponse)
@@ -114,11 +116,11 @@ def ship_in_transit(
     receipt_id: int,
     payload: ReceiptTransitionRequest,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(require_planner)],
+    user: Annotated[User, Depends(require_planner)],
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> JSONResponse:
     def _action() -> dict[str, Any]:
-        rec = SupplyService(db).ship_in_transit(receipt_id, payload)
+        rec = SupplyService(db).ship_in_transit(receipt_id, payload, user=user)
         db.flush()
         db.refresh(rec)
         return dict(jsonable_encoder(ReceiptResponse.model_validate(rec)))
@@ -142,7 +144,7 @@ def receive_receipt(
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> JSONResponse:
     def _action() -> dict[str, Any]:
-        rec = SupplyService(db).receive_receipt(receipt_id, payload, actor=user.username)
+        rec = SupplyService(db).receive_receipt(receipt_id, payload, user=user)
         db.flush()
         db.refresh(rec)
         return dict(jsonable_encoder(ReceiptResponse.model_validate(rec)))
@@ -162,11 +164,11 @@ def cancel_receipt(
     receipt_id: int,
     payload: ReceiptTransitionRequest,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(require_planner)],
+    user: Annotated[User, Depends(require_planner)],
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> JSONResponse:
     def _action() -> dict[str, Any]:
-        rec = SupplyService(db).cancel_receipt(receipt_id, payload)
+        rec = SupplyService(db).cancel_receipt(receipt_id, payload, user=user)
         db.flush()
         db.refresh(rec)
         return dict(jsonable_encoder(ReceiptResponse.model_validate(rec)))

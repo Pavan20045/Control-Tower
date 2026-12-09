@@ -26,11 +26,11 @@ def list_skus(
 def create_sku(
     payload: SkuCreate,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(require_planner)],
+    user: Annotated[User, Depends(require_planner)],
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> JSONResponse:
     def _action() -> dict[str, Any]:
-        sku = SkuService(db).create_sku(payload)
+        sku = SkuService(db).create_sku(payload, user=user)
         db.flush()
         db.refresh(sku)
         return dict(jsonable_encoder(SkuResponse.model_validate(sku)))
@@ -59,6 +59,6 @@ def update_sku(
     sku_id: int,
     payload: SkuUpdate,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(require_planner)],
+    user: Annotated[User, Depends(require_planner)],
 ) -> SkuResponse:
-    return SkuResponse.model_validate(SkuService(db).update_sku(sku_id, payload))
+    return SkuResponse.model_validate(SkuService(db).update_sku(sku_id, payload, user=user))

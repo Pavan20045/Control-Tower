@@ -26,11 +26,11 @@ def list_locations(
 def create_location(
     payload: LocationCreate,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(require_planner)],
+    user: Annotated[User, Depends(require_planner)],
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> JSONResponse:
     def _action() -> dict[str, Any]:
-        loc = LocationService(db).create_location(payload)
+        loc = LocationService(db).create_location(payload, user=user)
         db.flush()
         db.refresh(loc)
         return dict(jsonable_encoder(LocationResponse.model_validate(loc)))
@@ -59,8 +59,8 @@ def update_location(
     location_id: int,
     payload: LocationUpdate,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(require_planner)],
+    user: Annotated[User, Depends(require_planner)],
 ) -> LocationResponse:
     return LocationResponse.model_validate(
-        LocationService(db).update_location(location_id, payload)
+        LocationService(db).update_location(location_id, payload, user=user)
     )
