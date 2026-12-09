@@ -1,28 +1,120 @@
-import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Fragment, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useGetAuditLogsQuery } from "../features/audit/auditApi";
-import { DataTable, type Column } from "../components/DataTable";
 import { FilterBar } from "../components/FilterBar";
 import { FormField } from "../components/FormField";
 import { ViewState } from "../components/ViewState";
 import type { AuditLogItem } from "../types/api";
 import { parseApiError } from "../utils/errors";
-import { formatDateTime } from "../utils/format";
+import styles from "./AuditLogPage.module.css";
+
+const ENTITY_OPTIONS = [
+  { value: "", label: "All Entities" },
+  { value: "order", label: "Order" },
+  { value: "receipt", label: "Receipt" },
+  { value: "sku", label: "SKU" },
+  { value: "location", label: "Location" },
+  { value: "order_line", label: "Order Line" },
+  { value: "ai_proposal", label: "AI Proposal" },
+];
+
+const ACTION_OPTIONS = [
+  { value: "", label: "All Activities" },
+  { value: "ORDER_CREATE", label: "Order Created" },
+  { value: "ORDER_CONFIRM", label: "Order Confirmed" },
+  { value: "ORDER_RELEASE", label: "Order Released" },
+  { value: "ORDER_SHIP", label: "Order Shipped" },
+  { value: "ORDER_CANCEL", label: "Order Canceled" },
+  { value: "INVENTORY_ADJUST", label: "Inventory Adjusted" },
+  { value: "RECEIPT_CREATE", label: "Receipt Created" },
+  { value: "RECEIPT_UPDATE", label: "Receipt Updated" },
+  { value: "RECEIPT_RECEIVE", label: "Receipt Received" },
+  { value: "RECEIPT_CANCEL", label: "Receipt Canceled" },
+  { value: "EXPEDITE_RECEIPT", label: "Receipt Expedited" },
+  { value: "REASSIGN_LOCATION", label: "Fulfillment Location Reassigned" },
+  { value: "OVERRIDE_PROMISED_DATE", label: "Promised Date Overridden" },
+  { value: "SPLIT_SHIPMENT", label: "Partial Shipment Recorded" },
+  { value: "AI_PROPOSAL_CONFIRM", label: "AI Proposal Approved" },
+];
+
+const FIELD_LABELS: Record<string, string> = {
+  expected_arrival_time: "Expected Arrival",
+  preferred_location_id: "Preferred Warehouse",
+  promised_date: "Promised Ship Date",
+  manual_promised_date: "Effective Promised Date",
+  on_hand_qty: "On-Hand Quantity",
+  requested_qty: "Requested Quantity",
+  shipped_qty: "Shipped Quantity",
+};
+
+function formatDateParts(iso: string): { date: string; time: string } {
+  const d = new Date(iso);
+  return {
+    date: new Intl.DateTimeFormat("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    }).format(d),
+    time: new Intl.DateTimeFormat("en-US", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    }).format(d),
+  };
+}
+
+function formatVal(val: unknown): string {
+  if (val === null || val === undefined) return "Not applicable";
+  if (typeof val === "object") return JSON.stringify(val);
+  return String(val);
+}
+
+function activityBadgeClass(action: string): string {
+  if (action.startsWith("AI_")) return `${styles.badge} ${styles.badgeAi}`;
+  if (action.includes("RECEIPT")) return `${styles.badge} ${styles.badgeReceipt}`;
+  if (action.includes("INVENTORY")) return `${styles.badge} ${styles.badgeInventory}`;
+  return `${styles.badge} ${styles.badgeOrder}`;
+}
+
+function buildDiffRows(
+  before: Record<string, unknown> | null,
+  after: Record<string, unknown> | null,
+  showUnchanged: boolean,
+) {
+  const keys = Array.from(new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]));
+  return keys
+    .map((k) => {
+      const prev = before?.[k];
+      const next = after?.[k];
+      const changed = JSON.stringify(prev) !== JSON.stringify(next);
+      return {
+        field: FIELD_LABELS[k] ?? k.replace(/_/g, " "),
+        prev: formatVal(prev),
+        next: formatVal(next),
+        changed,
+      };
+    })
+    .filter((r) => showUnchanged || r.changed);
+}
 
 export function AuditLogPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [showUnchanged, setShowUnchanged] = useState(false);
 
   const entityType = searchParams.get("entity_type") ?? "";
-  const entityIdRaw = searchParams.get("entity_id") ?? "";
   const action = searchParams.get("action") ?? "";
+  const actor = searchParams.get("actor") ?? "";
+  const role = searchParams.get("role") ?? "";
+  const sort = searchParams.get("sort") ?? "newest";
   const page = Math.max(1, Number(searchParams.get("page") ?? "1") || 1);
 
-  const entityIdNum = entityIdRaw ? Number(entityIdRaw) : undefined;
   const auditQuery = useGetAuditLogsQuery({
     entity_type: entityType || undefined,
-    entity_id: Number.isFinite(entityIdNum) ? entityIdNum : undefined,
     action: action || undefined,
+    actor: actor || undefined,
+    role: role || undefined,
+    sort,
     page,
     page_size: 20,
   });
@@ -35,28 +127,7 @@ export function AuditLogPage() {
     setSearchParams(next);
   }
 
-  const columns: Column<AuditLogItem>[] = [
-    { key: "created_at", header: "Time", render: (a) => formatDateTime(a.created_at) },
-    { key: "actor", header: "Actor", render: (a) => `${a.actor} (${a.role})` },
-    { key: "action", header: "Action", render: (a) => a.action },
-    { key: "entity", header: "Entity", render: (a) => `${a.entity_type} #${a.entity_id}` },
-    { key: "reason", header: "Reason", render: (a) => a.reason ?? "—" },
-    {
-      key: "details",
-      header: "JSON",
-      render: (a) => (
-        <button
-          type="button"
-          onClick={() => setExpandedId(expandedId === a.id ? null : a.id)}
-        >
-          {expandedId === a.id ? "Hide" : "Show"}
-        </button>
-      ),
-    },
-  ];
-
   const rows = auditQuery.data ?? [];
-  const expandedRow = rows.find((r) => r.id === expandedId) ?? null;
 
   const viewState = auditQuery.isLoading
     ? ({ status: "loading" } as const)
@@ -71,64 +142,257 @@ export function AuditLogPage() {
         : ({
             status: "ready",
             children: (
-              <>
-                <DataTable<AuditLogItem>
-                  columns={columns}
-                  rows={rows}
-                  getRowKey={(r) => r.id}
-                />
-                {expandedRow && (
-                  <div style={{ marginTop: "1rem", padding: "0.75rem", border: "1px solid var(--border-subtle, #ccc)" }}>
-                    <h3>
-                      Audit #{expandedRow.id} ({expandedRow.entity_type} #{expandedRow.entity_id})
-                    </h3>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
-                      <div>
-                        <strong>Before</strong>
-                        <pre>{JSON.stringify(expandedRow.before_json, null, 2)}</pre>
-                      </div>
-                      <div>
-                        <strong>After</strong>
-                        <pre>{JSON.stringify(expandedRow.after_json, null, 2)}</pre>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </>
+              <div className={styles.tableCard}>
+                <div className={styles.tableWrap}>
+                  <table className={styles.table}>
+                    <thead>
+                      <tr>
+                        <th>Date &amp; Time</th>
+                        <th>Performed By</th>
+                        <th>Activity</th>
+                        <th>Affected Entity</th>
+                        <th>Reason</th>
+                        <th>Details</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((a: AuditLogItem) => {
+                        const isExpanded = expandedId === a.id;
+                        const dt = formatDateParts(a.created_at);
+                        const diffRows = isExpanded
+                          ? buildDiffRows(a.before_json, a.after_json, showUnchanged)
+                          : [];
+                        const isAdverse = a.action.includes("CANCEL");
+                        return (
+                          <Fragment key={a.id}>
+                            <tr className={styles.row}>
+                              <td>
+                                <div className={styles.dateMain}>{dt.date}</div>
+                                <div className={styles.timeSub}>{dt.time}</div>
+                              </td>
+                              <td>
+                                <div className={styles.actorCell}>
+                                  <span>{a.actor === "seed" ? "System Seed" : a.actor}</span>
+                                  <span
+                                    className={`${styles.badge} ${
+                                      a.actor === "seed" ? styles.badgeSystem : styles.badgePlanner
+                                    }`}
+                                  >
+                                    {a.actor === "seed" ? "System" : a.role}
+                                  </span>
+                                </div>
+                              </td>
+                              <td>
+                                <span className={activityBadgeClass(a.action)}>
+                                  {a.activity_label ?? a.action}
+                                </span>
+                              </td>
+                              <td>{a.entity_label ?? `${a.entity_type} #${a.entity_id}`}</td>
+                              <td className={styles.reasonCell}>{a.reason ?? "Not provided"}</td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className={styles.detailsBtn}
+                                  onClick={() => setExpandedId(isExpanded ? null : a.id)}
+                                >
+                                  {isExpanded ? "Hide Details" : "View Details"}
+                                </button>
+                              </td>
+                            </tr>
+                            {isExpanded && (
+                              <tr>
+                                <td colSpan={6} className={styles.expandedCell}>
+                                  <div className={styles.expandedPanel}>
+                                    <div className={styles.overviewGrid}>
+                                      <div>
+                                        <strong>Activity:</strong> {a.activity_label ?? a.action}
+                                      </div>
+                                      <div>
+                                        <strong>Entity:</strong>{" "}
+                                        {a.entity_label ?? `${a.entity_type} #${a.entity_id}`}
+                                      </div>
+                                      <div>
+                                        <strong>Timestamp:</strong> {dt.date}, {dt.time}
+                                      </div>
+                                      <div>
+                                        <strong>Reason:</strong> {a.reason ?? "Not provided"}
+                                      </div>
+                                      <div>
+                                        <strong>Summary:</strong>{" "}
+                                        {a.summary ?? a.activity_label ?? a.action}
+                                      </div>
+                                      {a.related_link && (
+                                        <div>
+                                          <Link to={a.related_link}>Open Related Entity →</Link>
+                                        </div>
+                                      )}
+                                    </div>
+                                    <div>
+                                      <div
+                                        style={{
+                                          display: "flex",
+                                          justifyContent: "space-between",
+                                          alignItems: "center",
+                                          marginBottom: "0.35rem",
+                                        }}
+                                      >
+                                        <strong>Changes Made</strong>
+                                        <label style={{ fontSize: "0.85rem" }}>
+                                          <input
+                                            type="checkbox"
+                                            checked={showUnchanged}
+                                            onChange={(e) => setShowUnchanged(e.target.checked)}
+                                          />{" "}
+                                          Show Unchanged Fields
+                                        </label>
+                                      </div>
+                                      {diffRows.length === 0 ? (
+                                        <p style={{ margin: 0 }}>No field changes recorded.</p>
+                                      ) : (
+                                        <table className={styles.diffTable}>
+                                          <thead>
+                                            <tr>
+                                              <th>Field</th>
+                                              <th>Previous Value</th>
+                                              <th>Updated Value</th>
+                                            </tr>
+                                          </thead>
+                                          <tbody>
+                                            {diffRows.map((d) => (
+                                              <tr key={d.field}>
+                                                <td>{d.field}</td>
+                                                <td className={styles.prevCell}>{d.prev}</td>
+                                                <td
+                                                  className={
+                                                    d.changed && isAdverse
+                                                      ? styles.nextCellAdverse
+                                                      : d.changed
+                                                        ? styles.nextCell
+                                                        : ""
+                                                  }
+                                                >
+                                                  {d.next}
+                                                </td>
+                                              </tr>
+                                            ))}
+                                          </tbody>
+                                        </table>
+                                      )}
+                                    </div>
+                                    <details>
+                                      <summary style={{ cursor: "pointer", fontSize: "0.85rem" }}>
+                                        Technical Details
+                                      </summary>
+                                      <div
+                                        style={{
+                                          display: "grid",
+                                          gridTemplateColumns: "1fr 1fr",
+                                          gap: "0.75rem",
+                                          marginTop: "0.5rem",
+                                        }}
+                                      >
+                                        <div>
+                                          <strong>Before</strong>
+                                          <pre>{JSON.stringify(a.before_json, null, 2)}</pre>
+                                        </div>
+                                        <div>
+                                          <strong>After</strong>
+                                          <pre>{JSON.stringify(a.after_json, null, 2)}</pre>
+                                        </div>
+                                      </div>
+                                    </details>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             ),
           } as const);
 
   return (
-    <section>
-      <h1>Audit Log</h1>
-      <FilterBar>
-        <FormField label="Entity Type" id="audit-entity-type">
-          <input
-            id="audit-entity-type"
-            value={entityType}
-            onChange={(e) => updateParam("entity_type", e.target.value)}
-            placeholder="e.g. order, receipt"
-          />
-        </FormField>
-        <FormField label="Entity ID" id="audit-entity-id">
-          <input
-            id="audit-entity-id"
-            type="number"
-            value={entityIdRaw}
-            onChange={(e) => updateParam("entity_id", e.target.value)}
-          />
-        </FormField>
-        <FormField label="Action" id="audit-action">
-          <input
-            id="audit-action"
-            value={action}
-            onChange={(e) => updateParam("action", e.target.value)}
-            placeholder="e.g. confirm, receive"
-          />
-        </FormField>
-      </FilterBar>
+    <section className={styles.page}>
+      <header className={styles.header}>
+        <h1 className={styles.title}>Audit Log</h1>
+        <p className={styles.subtitle}>
+          Track operational changes, planner actions and AI-approved updates.
+        </p>
+      </header>
+      <div className={styles.filterCard}>
+        <FilterBar>
+          <FormField label="Entity Type" id="audit-entity-type">
+            <select
+              id="audit-entity-type"
+              value={entityType}
+              onChange={(e) => updateParam("entity_type", e.target.value)}
+            >
+              {ENTITY_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </FormField>
+          <FormField label="Activity Type" id="audit-action">
+            <select
+              id="audit-action"
+              value={action}
+              onChange={(e) => updateParam("action", e.target.value)}
+            >
+              {ACTION_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </FormField>
+          <FormField label="Performed By" id="audit-actor">
+            <input
+              id="audit-actor"
+              value={actor}
+              onChange={(e) => updateParam("actor", e.target.value)}
+              placeholder="e.g. planner, seed"
+            />
+          </FormField>
+          <FormField label="Role" id="audit-role">
+            <select
+              id="audit-role"
+              value={role}
+              onChange={(e) => updateParam("role", e.target.value)}
+            >
+              <option value="">All</option>
+              <option value="planner">planner</option>
+              <option value="support">support</option>
+            </select>
+          </FormField>
+          <FormField label="Sort" id="audit-sort">
+            <select
+              id="audit-sort"
+              value={sort}
+              onChange={(e) => updateParam("sort", e.target.value)}
+            >
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+            </select>
+          </FormField>
+          <div className={styles.filterActions}>
+            <button
+              type="button"
+              className={styles.clearBtn}
+              onClick={() => setSearchParams(new URLSearchParams())}
+            >
+              Clear Filters
+            </button>
+          </div>
+        </FilterBar>
+      </div>
       <ViewState state={viewState} />
-      <div style={{ marginTop: "1rem", display: "flex", gap: "0.5rem" }}>
+      <div className={styles.pagination}>
         <button
           type="button"
           disabled={page <= 1}

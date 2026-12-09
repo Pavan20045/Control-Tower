@@ -86,9 +86,14 @@ def list_audit_logs(
     entity_type: str | None = None,
     entity_id: int | None = None,
     action: str | None = None,
+    actor: str | None = None,
+    role: str | None = None,
+    sort: str = "newest",
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
 ) -> list[AuditLogResponse]:
+    from app.services.audit_enricher import enrich_audit_logs
+
     stmt = select(AuditLog)
     if entity_type is not None:
         stmt = stmt.where(AuditLog.entity_type == entity_type)
@@ -96,12 +101,18 @@ def list_audit_logs(
         stmt = stmt.where(AuditLog.entity_id == entity_id)
     if action is not None:
         stmt = stmt.where(AuditLog.action == action)
-    stmt = (
-        stmt.order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
+    if actor is not None:
+        stmt = stmt.where(AuditLog.actor == actor)
+    if role is not None:
+        stmt = stmt.where(AuditLog.role == role)
+    order_clauses = (
+        (AuditLog.created_at.asc(), AuditLog.id.asc())
+        if sort == "oldest"
+        else (AuditLog.created_at.desc(), AuditLog.id.desc())
     )
-    return [AuditLogResponse.model_validate(a) for a in db.scalars(stmt)]
+    stmt = stmt.order_by(*order_clauses).offset((page - 1) * page_size).limit(page_size)
+    rows = list(db.scalars(stmt))
+    return [AuditLogResponse.model_validate(item) for item in enrich_audit_logs(db, rows)]
 
 
 @router.post("/actions/expedite-receipt")

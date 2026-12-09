@@ -10,8 +10,11 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from alembic import command
+from app.core.config import settings
 from app.core.database import get_db
 from app.main import app
+
+settings.ai_provider = "mock"
 
 TEST_DATABASE_URL = os.getenv(
     "TEST_DATABASE_URL",

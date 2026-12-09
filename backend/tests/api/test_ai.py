@@ -377,3 +377,60 @@ def test_resilience_retries_breaker_and_rate_limit() -> None:
     with pytest.raises(RateLimitError) as exc_info:
         limiter.consume("u1")
     assert exc_info.value.status_code == 429
+
+
+def test_exception_summary_schema_retry_and_fences(client: TestClient) -> None:
+    _, _, _, ord_id = _seed_ai_scenario(client)
+    valid_fenced = (
+        '```json\n{"what_happened": "Shortage", "current_plan": "Backordered", '
+        '"next_best_actions": ["Expedite"]}\n```'
+    )
+    with patch("app.services.ai_summary.get_ai_provider") as mock_get:
+        mock_get.return_value.complete.side_effect = [
+            '{"summary": "missing fields"}',
+            valid_fenced,
+        ]
+        res = client.post(
+            f"/api/v1/ai/orders/{ord_id}/exception-summary",
+            headers={**PLANNER, "Idempotency-Key": "sum-retry-ok"},
+        )
+        assert res.status_code == 200
+        assert res.json()["what_happened"] == "Shortage"
+        assert mock_get.return_value.complete.call_count == 2
+
+
+def test_exception_summary_invalid_types_returns_502_and_logs(
+    client: TestClient, db_session: Session
+) -> None:
+    _, _, _, ord_id = _seed_ai_scenario(client)
+    bad = '{"what_happened": 123, "current_plan": "ok", "next_best_actions": "not-a-list"}'
+    with patch("app.services.ai_summary.get_ai_provider") as mock_get:
+        mock_get.return_value.complete.side_effect = [bad, bad]
+        res = client.post(
+            f"/api/v1/ai/orders/{ord_id}/exception-summary",
+            headers={**PLANNER, "Idempotency-Key": "sum-retry-fail"},
+        )
+        assert res.status_code == 502
+        assert "invalid summary format" in res.json()["error"]["message"].lower()
+
+    interactions = list(db_session.scalars(select(AiInteraction)))
+    assert any(i.error is not None and "Invalid model output" in i.error for i in interactions)
+
+
+def test_summary_context_enriched_and_id_free(client: TestClient) -> None:
+    _, _, _, ord_id = _seed_ai_scenario(client)
+    with patch("app.services.ai_summary.get_ai_provider") as mock_get:
+        mock_get.return_value.complete.return_value = (
+            '{"what_happened": "ok", "current_plan": "- SKU", "next_best_actions": ["Act"]}'
+        )
+        res = client.post(
+            f"/api/v1/ai/orders/{ord_id}/exception-summary",
+            headers={**PLANNER, "Idempotency-Key": "sum-ctx-1"},
+        )
+        assert res.status_code == 200
+        sent_prompt = mock_get.return_value.complete.call_args[0][1]
+        assert "line_id" not in sent_prompt
+        assert "receipt_id" not in sent_prompt
+        assert "sku_code" in sent_prompt
+        assert "product_name" in sent_prompt
+        assert "competing_demand" in sent_prompt

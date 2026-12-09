@@ -87,7 +87,10 @@ export function SkusPage() {
     <section>
       <h1>SKUs</h1>
       {role === "planner" && (
-        <form onSubmit={handleCreate} style={{ marginBottom: "1.5rem", display: "grid", gap: "0.75rem", maxWidth: 480 }}>
+        <form
+          onSubmit={handleCreate}
+          style={{ marginBottom: "1.5rem", display: "grid", gap: "0.75rem", maxWidth: 480 }}
+        >
           <h2>Create SKU</h2>
           <FormField label="SKU Code" id="sku-code" error={codeError}>
             <input

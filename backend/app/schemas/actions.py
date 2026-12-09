@@ -35,6 +35,10 @@ class AuditLogResponse(BaseModel):
     after_json: dict[str, Any] | None
     reason: str | None
     created_at: datetime
+    entity_label: str | None = None
+    activity_label: str | None = None
+    summary: str | None = None
+    related_link: str | None = None
 
 
 class ExpediteReceiptRequest(BaseModel):

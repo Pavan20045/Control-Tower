@@ -44,6 +44,9 @@ class ExceptionSummaryResponse(BaseModel):
     what_happened: str
     current_plan: str
     next_best_actions: list[str]
+    header: dict[str, Any] = Field(default_factory=dict)
+    fulfillment_lines: list[dict[str, Any]] = Field(default_factory=list)
+    active_exceptions: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class AIProposalResponse(BaseModel):

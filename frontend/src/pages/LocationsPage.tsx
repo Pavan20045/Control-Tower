@@ -2,10 +2,7 @@ import { useState } from "react";
 import { useSelector } from "react-redux";
 import { Link } from "react-router-dom";
 import { selectRole } from "../features/auth/authSlice";
-import {
-  useCreateLocationMutation,
-  useGetLocationsQuery,
-} from "../features/catalog/catalogApi";
+import { useCreateLocationMutation, useGetLocationsQuery } from "../features/catalog/catalogApi";
 import { DataTable, type Column } from "../components/DataTable";
 import { FormField } from "../components/FormField";
 import { ViewState } from "../components/ViewState";
@@ -78,16 +75,17 @@ export function LocationsPage() {
         ? ({ status: "empty", title: "No locations found." } as const)
         : ({
             status: "ready",
-            children: (
-              <DataTable<Location> columns={columns} rows={locs} getRowKey={(l) => l.id} />
-            ),
+            children: <DataTable<Location> columns={columns} rows={locs} getRowKey={(l) => l.id} />,
           } as const);
 
   return (
     <section>
       <h1>Locations</h1>
       {role === "planner" && (
-        <form onSubmit={handleCreate} style={{ marginBottom: "1.5rem", display: "grid", gap: "0.75rem", maxWidth: 480 }}>
+        <form
+          onSubmit={handleCreate}
+          style={{ marginBottom: "1.5rem", display: "grid", gap: "0.75rem", maxWidth: 480 }}
+        >
           <h2>Create Location</h2>
           <FormField label="Code" id="loc-code" error={codeError}>
             <input

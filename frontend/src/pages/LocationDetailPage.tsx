@@ -2,10 +2,7 @@ import { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 import { Link, useParams } from "react-router-dom";
 import { selectRole } from "../features/auth/authSlice";
-import {
-  useGetLocationQuery,
-  useUpdateLocationMutation,
-} from "../features/catalog/catalogApi";
+import { useGetLocationQuery, useUpdateLocationMutation } from "../features/catalog/catalogApi";
 import { FormField } from "../components/FormField";
 import { ViewState } from "../components/ViewState";
 import { parseApiError } from "../utils/errors";
@@ -76,7 +73,10 @@ export function LocationDetailPage() {
                   {locQuery.data.version}
                 </p>
                 {role === "planner" && (
-                  <form onSubmit={handleSave} style={{ display: "grid", gap: "0.75rem", maxWidth: 420 }}>
+                  <form
+                    onSubmit={handleSave}
+                    style={{ display: "grid", gap: "0.75rem", maxWidth: 420 }}
+                  >
                     <FormField label="Name" id="edit-loc-name">
                       <input
                         id="edit-loc-name"

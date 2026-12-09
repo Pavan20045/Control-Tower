@@ -271,11 +271,7 @@ export function AiReviewPage() {
             >
               {state.status === "confirming" ? "Confirming..." : "Confirm"}
             </button>
-            <button
-              type="button"
-              onClick={handleReject}
-              disabled={state.status === "confirming"}
-            >
+            <button type="button" onClick={handleReject} disabled={state.status === "confirming"}>
               Reject
             </button>
           </div>

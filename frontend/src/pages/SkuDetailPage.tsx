@@ -75,7 +75,15 @@ export function SkuDetailPage() {
                   {skuQuery.data.version}
                 </p>
                 {role === "planner" && (
-                  <form onSubmit={handleSave} style={{ marginBottom: "1.5rem", display: "grid", gap: "0.75rem", maxWidth: 420 }}>
+                  <form
+                    onSubmit={handleSave}
+                    style={{
+                      marginBottom: "1.5rem",
+                      display: "grid",
+                      gap: "0.75rem",
+                      maxWidth: 420,
+                    }}
+                  >
                     <FormField label="Name" id="edit-sku-name">
                       <input
                         id="edit-sku-name"

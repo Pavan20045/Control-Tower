@@ -1,5 +1,5 @@
 import { baseApi } from "../../app/baseApi";
-import type { OrderDetail, OrderListResponse, Priority } from "../../types/api";
+import type { OrderDetail, OrderListResponse, Priority, ReassignPreview } from "../../types/api";
 
 export interface OrdersQueryParams {
   q?: string;
@@ -255,6 +255,14 @@ export const ordersApi = baseApi.injectEndpoints({
         "audit",
       ],
     }),
+    getReassignPreview: builder.query<
+      ReassignPreview,
+      { orderId: number; lineId: number; locationId: number }
+    >({
+      query: ({ orderId, lineId, locationId }) =>
+        `/orders/${orderId}/lines/${lineId}/reassign-preview?location_id=${locationId}`,
+      providesTags: ["order", "inventory", "receipts"],
+    }),
   }),
 });
 
@@ -269,6 +277,7 @@ export const {
   useCancelOrderMutation,
   useSplitShipmentMutation,
   useReassignLocationMutation,
+  useGetReassignPreviewQuery,
   useOverridePromisedDateMutation,
   useAddOrderLineMutation,
   useUpdateOrderLineMutation,

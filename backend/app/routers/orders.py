@@ -262,3 +262,16 @@ def delete_order_line(
     svc = OrderService(db)
     svc.delete_line(order_id, line_id, version=version, user=user)
     return svc.get_order_detail(order_id)
+
+
+@router.get("/{order_id}/lines/{line_id}/reassign-preview")
+def preview_reassign_location(
+    order_id: int,
+    line_id: int,
+    location_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    _user: Annotated[User, Depends(get_current_user)],
+) -> dict[str, Any]:
+    from app.services.actions import PlannerActionService
+
+    return PlannerActionService(db).preview_reassign_location(order_id, line_id, location_id)

@@ -8,14 +8,13 @@ import { StatusText } from "../components/StatusText";
 import { ViewState } from "../components/ViewState";
 import { selectIsPlanner } from "../features/auth/authSlice";
 import { OverrideDateDialog, ReassignDialog } from "../features/orders/LineActionsDialogs";
+import { SplitShipmentDialog } from "../features/exceptions/ExceptionDialogs";
 import { getAllowedOrderActions } from "../features/orders/orderSelectors";
 import {
   useCancelOrderMutation,
   useConfirmOrderMutation,
   useGetOrderQuery,
   useReleaseOrderMutation,
-  useShipOrderMutation,
-  useSplitShipmentMutation,
 } from "../features/orders/ordersApi";
 import { SkuTimelinePanel } from "../features/orders/SkuTimelinePanel";
 import { useIdempotentKey } from "../hooks/useIdempotentMutation";
@@ -32,8 +31,7 @@ export function OrderDetailPage() {
 
   const [confirmOrder, { isLoading: confirming }] = useConfirmOrderMutation();
   const [releaseOrder, { isLoading: releasing }] = useReleaseOrderMutation();
-  const [shipOrder, { isLoading: shipping }] = useShipOrderMutation();
-  const [splitShipment, { isLoading: splitting }] = useSplitShipmentMutation();
+  const [showShipDialog, setShowShipDialog] = useState(false);
   const [cancelOrder, { isLoading: canceling }] = useCancelOrderMutation();
   const { getKey, renewKey } = useIdempotentKey();
 
@@ -113,6 +111,13 @@ export function OrderDetailPage() {
               </button>
             </>
           )}
+          {showShipDialog && (
+            <SplitShipmentDialog
+              open={showShipDialog}
+              orderId={order.id}
+              onClose={() => setShowShipDialog(false)}
+            />
+          )}
         </div>
       ),
     },
@@ -138,6 +143,13 @@ export function OrderDetailPage() {
             {order.customer_name} · <StatusText value={order.priority} /> ·{" "}
             <StatusText value={order.status} /> · Risk: {formatNumber(order.order_risk)}
           </p>
+          {showShipDialog && (
+            <SplitShipmentDialog
+              open={showShipDialog}
+              orderId={order.id}
+              onClose={() => setShowShipDialog(false)}
+            />
+          )}
         </div>
         <div className={styles.rowBtns}>
           {allowed.includes("confirm") && (
@@ -174,39 +186,9 @@ export function OrderDetailPage() {
               {releasing ? "Releasing..." : "Release"}
             </button>
           )}
-          {allowed.includes("ship") && (
-            <button
-              type="button"
-              disabled={shipping}
-              onClick={() =>
-                runAction(() =>
-                  shipOrder({
-                    id: order.id,
-                    version: order.version,
-                    idempotencyKey: getKey(),
-                  }).unwrap(),
-                )
-              }
-            >
-              {shipping ? "Shipping..." : "Ship"}
-            </button>
-          )}
-          {allowed.includes("split") && (
-            <button
-              type="button"
-              disabled={splitting}
-              onClick={() =>
-                runAction(() =>
-                  splitShipment({
-                    order_id: order.id,
-                    order_version: order.version,
-                    reason: "Planner split shipment",
-                    idempotencyKey: getKey(),
-                  }).unwrap(),
-                )
-              }
-            >
-              {splitting ? "Splitting..." : "Split Shipment"}
+          {(allowed.includes("ship") || allowed.includes("split")) && (
+            <button type="button" onClick={() => setShowShipDialog(true)}>
+              {allowed.includes("ship") ? "Ship" : "Split Shipment"}
             </button>
           )}
           {allowed.includes("cancel") && (
@@ -214,7 +196,21 @@ export function OrderDetailPage() {
               Cancel Order
             </button>
           )}
+          {showShipDialog && (
+            <SplitShipmentDialog
+              open={showShipDialog}
+              orderId={order.id}
+              onClose={() => setShowShipDialog(false)}
+            />
+          )}
         </div>
+        {showShipDialog && (
+          <SplitShipmentDialog
+            open={showShipDialog}
+            orderId={order.id}
+            onClose={() => setShowShipDialog(false)}
+          />
+        )}
       </div>
 
       {actionError && (
@@ -262,6 +258,13 @@ export function OrderDetailPage() {
           >
             {canceling ? "Canceling..." : "Confirm Cancel"}
           </button>
+          {showShipDialog && (
+            <SplitShipmentDialog
+              open={showShipDialog}
+              orderId={order.id}
+              onClose={() => setShowShipDialog(false)}
+            />
+          )}
         </div>
       </Dialog>
 
@@ -281,6 +284,13 @@ export function OrderDetailPage() {
           orderVersion={order.version}
           lineId={overrideLineId}
           onClose={() => setOverrideLineId(null)}
+        />
+      )}
+      {showShipDialog && (
+        <SplitShipmentDialog
+          open={showShipDialog}
+          orderId={order.id}
+          onClose={() => setShowShipDialog(false)}
         />
       )}
     </div>

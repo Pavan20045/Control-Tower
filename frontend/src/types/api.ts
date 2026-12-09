@@ -176,10 +176,50 @@ export interface ExceptionItem {
   resolved_at: string | null;
 }
 
+export interface ExceptionSummaryHeader {
+  order_number: string;
+  customer_name: string;
+  priority: Priority;
+  status: OrderStatus;
+  products: string[];
+}
+
+export interface ExceptionSummaryLine {
+  sku_code: string;
+  product_name: string;
+  requested_qty: number;
+  shipped_qty: number;
+  remaining_qty: number;
+  on_hand_allocated_qty: number;
+  inbound_allocated_qty: number;
+  total_allocated_qty: number;
+  backordered_qty: number;
+  on_hand_pct: number;
+  inbound_pct: number;
+  backordered_pct: number;
+  planned_location: string;
+  receipt_codes: string[];
+  expected_arrival_dates: string[];
+  requested_ship_date: string | null;
+  calculated_promised_ship_date: string;
+  effective_promised_ship_date: string;
+  manual_override_reason: string | null;
+}
+
+export interface ExceptionSummaryActiveException {
+  type: string;
+  label: string;
+  severity: string;
+  message: string;
+}
+
 export interface ExceptionSummary {
   what_happened: string;
   current_plan: string;
   next_best_actions: string[];
+  header?: ExceptionSummaryHeader;
+  fulfillment_lines?: ExceptionSummaryLine[];
+  active_exceptions?: ExceptionSummaryActiveException[];
 }
 
 export interface AuditLogItem {
@@ -194,6 +234,10 @@ export interface AuditLogItem {
   after_json: Record<string, unknown> | null;
   reason: string | null;
   created_at: string;
+  entity_label?: string | null;
+  activity_label?: string | null;
+  summary?: string | null;
+  related_link?: string | null;
 }
 
 export type ProposalStatus = "PENDING" | "APPLIED" | "REJECTED";
@@ -230,4 +274,26 @@ export interface AiProposal {
   created_at: string;
   decided_by: string | null;
   decided_at: string | null;
+}
+
+export interface ReassignPreviewReceipt {
+  receipt_code: string;
+  expected_arrival_date: string;
+  quantity: number;
+}
+
+export interface ReassignPreview {
+  location_code: string;
+  location_name: string;
+  requested_qty: number;
+  physical_on_hand_qty: number;
+  reserved_for_other_orders_qty: number;
+  unallocated_on_hand_qty: number;
+  incoming_qty: number;
+  receipts: ReassignPreviewReceipt[];
+  immediate_allocatable_qty: number;
+  inbound_allocatable_qty: number;
+  projected_allocated_qty: number;
+  projected_backordered_qty: number;
+  projected_promised_ship_date: string | null;
 }

@@ -1,14 +1,7 @@
 import type { AiProposal } from "../../types/api";
 
 export type AiFlowStatus =
-  | "idle"
-  | "generating"
-  | "preview"
-  | "confirming"
-  | "applied"
-  | "rejected"
-  | "stale"
-  | "error";
+  "idle" | "generating" | "preview" | "confirming" | "applied" | "rejected" | "stale" | "error";
 
 export interface AiFlowState {
   status: AiFlowStatus;
@@ -39,15 +32,19 @@ export const initialAiFlowState: AiFlowState = {
 };
 
 function defaultSelected(proposal: AiProposal): number[] {
-  return proposal.actions
-    .map((a, idx) => (a.applicable ? idx : -1))
-    .filter((idx) => idx >= 0);
+  return proposal.actions.map((a, idx) => (a.applicable ? idx : -1)).filter((idx) => idx >= 0);
 }
 
 export function aiFlowReducer(state: AiFlowState, event: AiFlowEvent): AiFlowState {
   switch (event.type) {
     case "GENERATE_START":
-      if (state.status !== "idle" && state.status !== "error" && state.status !== "applied" && state.status !== "rejected" && state.status !== "stale") {
+      if (
+        state.status !== "idle" &&
+        state.status !== "error" &&
+        state.status !== "applied" &&
+        state.status !== "rejected" &&
+        state.status !== "stale"
+      ) {
         return state;
       }
       return { status: "generating", proposal: null, selectedIndices: [], errorMessage: null };

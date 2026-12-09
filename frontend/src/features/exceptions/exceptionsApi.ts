@@ -64,8 +64,5 @@ export const exceptionsApi = baseApi.injectEndpoints({
   }),
 });
 
-export const {
-  useGetExceptionsQuery,
-  useExpediteReceiptMutation,
-  useGetExceptionSummaryMutation,
-} = exceptionsApi;
+export const { useGetExceptionsQuery, useExpediteReceiptMutation, useGetExceptionSummaryMutation } =
+  exceptionsApi;

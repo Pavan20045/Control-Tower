@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Dialog } from "../../components/Dialog";
 import { FormField } from "../../components/FormField";
 import { ViewState } from "../../components/ViewState";
+import { ExceptionSummaryContent } from "./ExceptionSummaryContent";
 import { useIdempotentKey } from "../../hooks/useIdempotentMutation";
 import type { ExceptionSummary } from "../../types/api";
 import { parseApiError } from "../../utils/errors";
@@ -130,11 +131,19 @@ export function SplitShipmentDialog({
   orderId: number;
   onClose: () => void;
 }) {
-  const { data: order } = useGetOrderQuery(orderId);
+  const orderQuery = useGetOrderQuery(orderId, { skip: !open, refetchOnMountOrArgChange: true });
+  const order = orderQuery.data;
   const [split, { isLoading }] = useSplitShipmentMutation();
   const { getKey, renewKey } = useIdempotentKey();
   const [reason, setReason] = useState("");
   const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  const shippableTotal = (order?.lines ?? []).reduce(
+    (sum, ln) =>
+      sum +
+      ln.allocations.filter((a) => a.source_type === "ON_HAND").reduce((s, a) => s + a.qty, 0),
+    0,
+  );
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -153,13 +162,69 @@ export function SplitShipmentDialog({
       renewKey();
       onClose();
     } catch (err) {
-      setErrMsg(parseApiError(err).message);
+      const parsed = parseApiError(err);
+      if (parsed.status === 409) {
+        orderQuery.refetch();
+        setErrMsg(
+          "This record has changed since you opened the dialog. Review the updated information before continuing.",
+        );
+      } else {
+        setErrMsg(parsed.message);
+      }
     }
   };
 
   return (
     <Dialog open={open} title="Split Shipment" onClose={onClose}>
       <form onSubmit={handleSubmit} className={styles.form}>
+        {order && (
+          <div style={{ fontSize: "0.85rem" }}>
+            <p style={{ margin: "0 0 0.5rem" }}>
+              <strong>Order:</strong> {order.order_number} | <strong>Customer:</strong>{" "}
+              {order.customer_name} | <strong>Status:</strong> {order.status}
+            </p>
+            <table style={{ width: "100%", borderCollapse: "collapse", marginBottom: "0.5rem" }}>
+              <thead>
+                <tr>
+                  <th>SKU</th>
+                  <th>Req</th>
+                  <th>Shipped</th>
+                  <th>On-Hand</th>
+                  <th>Inbound</th>
+                  <th>BO</th>
+                  <th>Ship Now</th>
+                </tr>
+              </thead>
+              <tbody>
+                {order.lines.map((ln) => {
+                  const oh = ln.allocations
+                    .filter((a) => a.source_type === "ON_HAND")
+                    .reduce((s, a) => s + a.qty, 0);
+                  const inb = ln.allocations
+                    .filter((a) => a.source_type === "RECEIPT")
+                    .reduce((s, a) => s + a.qty, 0);
+                  return (
+                    <tr key={ln.id}>
+                      <td>#{ln.sku_id}</td>
+                      <td>{ln.requested_qty}</td>
+                      <td>{ln.shipped_qty}</td>
+                      <td>{oh}</td>
+                      <td>{inb}</td>
+                      <td>{ln.plan?.backordered_qty ?? 0}</td>
+                      <td>
+                        <strong>{oh}</strong>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <p style={{ margin: "0 0 0.5rem", color: "var(--color-warning, #b45309)" }}>
+              Confirming this action will record the shipment of the displayed quantities, reduce
+              physical inventory and update the order status.
+            </p>
+          </div>
+        )}
         {errMsg && (
           <p className={styles.serverError} role="alert">
             {errMsg}
@@ -180,8 +245,12 @@ export function SplitShipmentDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" disabled={isLoading} className={styles.primaryBtn}>
-            {isLoading ? "Shipping..." : "Ship Available"}
+          <button
+            type="submit"
+            disabled={isLoading || !order || shippableTotal <= 0}
+            className={styles.primaryBtn}
+          >
+            {isLoading ? "Shipping..." : "Confirm and Ship"}
           </button>
         </div>
       </form>
@@ -194,42 +263,32 @@ export function ExplainExceptionDialog({
   summary,
   isLoading,
   error,
+  onRetry,
   onClose,
 }: {
   open: boolean;
   summary: ExceptionSummary | null;
   isLoading: boolean;
   error: string | null;
+  onRetry?: () => void;
   onClose: () => void;
 }) {
   return (
     <Dialog open={open} title="Exception Summary (Advisory only)" onClose={onClose}>
       {isLoading && <ViewState state={{ status: "loading", label: "Generating summary..." }} />}
       {error && (
-        <p className={styles.serverError} role="alert">
-          {error}
-        </p>
-      )}
-      {summary && (
-        <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-          <div>
-            <strong>What happened:</strong>
-            <p style={{ margin: "0.25rem 0" }}>{summary.what_happened}</p>
-          </div>
-          <div>
-            <strong>Current plan:</strong>
-            <p style={{ margin: "0.25rem 0" }}>{summary.current_plan}</p>
-          </div>
-          <div>
-            <strong>Next best actions (Advisory only):</strong>
-            <ul>
-              {summary.next_best_actions.map((act, i) => (
-                <li key={i}>{act}</li>
-              ))}
-            </ul>
-          </div>
+        <div>
+          <p className={styles.serverError} role="alert">
+            {error}
+          </p>
+          {onRetry && (
+            <button type="button" onClick={onRetry} disabled={isLoading}>
+              Retry
+            </button>
+          )}
         </div>
       )}
+      {summary && <ExceptionSummaryContent summary={summary} />}
     </Dialog>
   );
 }

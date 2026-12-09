@@ -140,3 +140,20 @@ npm run build
 ## Tradeoffs & Next Steps
 - **Tradeoffs**: In-process rate limiter/breaker and stub bearer auth keep the stack minimal; `sku_locks` serializes per-SKU writes cleanly at moderate throughput.
 - **Next Steps**: Complete Phase 9C frontend pages (SKUs, Locations, Exceptions Queue, AI Review, Audit Log) and run live browser E2E verification.
+
+## Sample Data
+- `O-2002`: SKU-1004, 6 on-hand, promised `T`, no exception.
+- `O-2001`: SKU-1004, 4 on-hand + 2 from `R-101`, promised `T+5`, `LATE_PROMISE`.
+- `O-2003`: SKU-1004, 8 from `R-101`, promised `T+5`, no exception.
+- `O-2004`: SKU-1004, 30 allocated, 5 backordered, `BACKORDER` + `LATE_PROMISE`.
+- `O-3001` / `O-3002`: SKU-1011 tie-break (`O-3001` 3, `O-3002` 1 + 2 `BACKORDER`).
+- `O-4001` / `O-4003` / `O-4002`: SKU-1007 after `R-103` cancel (`O-4001` 4 on-hand; `O-4003` 1 + 11 `BACKORDER`/`CANCELED_RECEIPT`/`HIGH_PRIORITY_SHORTAGE`/`LATE_PROMISE`; `O-4002` 0 + 4 `BACKORDER`/`CANCELED_RECEIPT`/`LATE_PROMISE`).
+- `O-5001` / `O-5002`: SKU-1008 (`O-5001` 20 from delayed `R-102` at TX, `LATE_PROMISE` + `DELAYED_RECEIPT`; `O-5002` 5 at preferred CA).
+- `O-6001`: SKU-1013, 8 on-hand + 7 from overdue `R-104`, `DELAYED_RECEIPT`.
+- `O-7001`: SKU-1002, 20 allocated + 5 `BACKORDER`, manual override `T+3` resolves `LATE_PROMISE`.
+- `O-8001`: SKU-1006, 15 allocated + 25 `BACKORDER`, `HIGH_PRIORITY_SHORTAGE` + `BACKORDER` + `LATE_PROMISE`.
+- `O-1004` (`FULFILLING`), `O-1005` (`PARTIALLY_SHIPPED`), `O-1006` (`SHIPPED`), `O-1007` (`CANCELED`), `O-9001..9003` (`DRAFT`).
+
+## AI Provider Setup
+- Default is `AI_PROVIDER=mock` (deterministic, no key required).
+- To switch to a live OpenAI-compatible provider, set `AI_PROVIDER=openai`, `AI_API_KEY`, `AI_MODEL`, and `AI_BASE_URL` in `.env`, then run `python -m scripts.ai_smoke` from `backend/`.

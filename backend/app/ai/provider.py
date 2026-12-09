@@ -125,6 +125,26 @@ class OpenAIProvider:
         return str(data["choices"][0]["message"]["content"])
 
 
+def extract_json_object(raw: str) -> dict[str, Any]:
+    """Strip markdown code fences and surrounding text, then parse a JSON object."""
+    text = raw.strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip().startswith("```"):
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
+    start = text.find("{")
+    end = text.rfind("}")
+    if start != -1 and end != -1 and end >= start:
+        text = text[start : end + 1]
+    parsed = json.loads(text)
+    if not isinstance(parsed, dict):
+        raise json.JSONDecodeError("Expected JSON object", text, 0)
+    return parsed
+
+
 def get_ai_provider() -> AIProvider:
     if settings.ai_provider == "openai":
         return OpenAIProvider(

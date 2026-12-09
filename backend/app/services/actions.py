@@ -244,3 +244,97 @@ class PlannerActionService:
             reason=data.reason,
         )
         return {"order_id": shipped.id, "status": shipped.status.value, "version": shipped.version}
+
+    def preview_reassign_location(
+        self, order_id: int, line_id: int, location_id: int
+    ) -> dict[str, Any]:
+        """Read-only in-memory preview of supply and allocation at a candidate location."""
+        from app.core.clock import today_utc
+        from app.engine.allocation import allocate_sku
+        from app.engine.types import SourceType
+        from app.models.catalog import Location
+        from app.models.orders import Allocation, Order, OrderLine
+        from app.models.supply import InventoryBalance, Receipt, ReceiptStatus
+        from app.services.planning import _load_sku_inputs
+
+        order = self.db.get(Order, order_id)
+        if not order:
+            raise NotFoundError(f"Order {order_id} not found")
+        line = self.db.get(OrderLine, line_id)
+        if not line or line.order_id != order_id or line.canceled_at is not None:
+            raise NotFoundError(f"Order line {line_id} not found")
+        loc = self.db.get(Location, location_id)
+        if not loc:
+            raise NotFoundError(f"Location {location_id} not found")
+
+        bal = self.db.scalar(
+            select(InventoryBalance).where(
+                InventoryBalance.sku_id == line.sku_id,
+                InventoryBalance.location_id == location_id,
+            )
+        )
+        physical_oh = bal.on_hand_qty if bal else 0
+        reserved_other = sum(
+            a.qty
+            for a in self.db.scalars(
+                select(Allocation).where(
+                    Allocation.sku_id == line.sku_id,
+                    Allocation.location_id == location_id,
+                    Allocation.source_type == SourceType.ON_HAND,
+                    Allocation.order_line_id != line_id,
+                )
+            )
+        )
+        unallocated_oh = max(0, physical_oh - reserved_other)
+
+        recs = list(
+            self.db.scalars(
+                select(Receipt).where(
+                    Receipt.sku_id == line.sku_id,
+                    Receipt.location_id == location_id,
+                    Receipt.status.in_([ReceiptStatus.PLANNED, ReceiptStatus.IN_TRANSIT]),
+                )
+            )
+        )
+        incoming_qty = sum(r.quantity for r in recs)
+
+        from dataclasses import replace
+
+        locs_in, oh_in, rec_in, lines_in, _ = _load_sku_inputs(self.db, line.sku_id)
+        # Override preferred_location_id for the target line in memory only
+        patched_lines = [
+            (replace(ln, preferred_location_id=location_id) if ln.line_id == line_id else ln)
+            for ln in lines_in
+        ]
+        plans, allocs = allocate_sku(
+            today_utc(), line.sku_id, locs_in, oh_in, rec_in, patched_lines
+        )
+        plan = next((p for p in plans if p.line_id == line_id), None)
+        ln_allocs = [a for a in allocs if a.line_id == line_id]
+        imm_qty = sum(a.qty for a in ln_allocs if a.source_type == SourceType.ON_HAND)
+        inb_qty = sum(a.qty for a in ln_allocs if a.source_type == SourceType.RECEIPT)
+
+        return {
+            "location_code": loc.code,
+            "location_name": loc.name,
+            "requested_qty": line.requested_qty,
+            "physical_on_hand_qty": physical_oh,
+            "reserved_for_other_orders_qty": reserved_other,
+            "unallocated_on_hand_qty": unallocated_oh,
+            "incoming_qty": incoming_qty,
+            "receipts": [
+                {
+                    "receipt_code": r.receipt_code,
+                    "expected_arrival_date": r.expected_arrival_time.date().isoformat(),
+                    "quantity": r.quantity,
+                }
+                for r in recs
+            ],
+            "immediate_allocatable_qty": imm_qty,
+            "inbound_allocatable_qty": inb_qty,
+            "projected_allocated_qty": plan.allocated_qty if plan else 0,
+            "projected_backordered_qty": plan.backordered_qty if plan else line.requested_qty,
+            "projected_promised_ship_date": (
+                plan.promised_ship_date.isoformat() if plan and plan.promised_ship_date else None
+            ),
+        }

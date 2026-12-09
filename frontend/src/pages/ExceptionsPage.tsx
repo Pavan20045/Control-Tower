@@ -223,11 +223,7 @@ export function ExceptionsPage() {
         />
       )}
       {splitOrderId !== null && (
-        <SplitShipmentDialog
-          open
-          orderId={splitOrderId}
-          onClose={() => setSplitOrderId(null)}
-        />
+        <SplitShipmentDialog open orderId={splitOrderId} onClose={() => setSplitOrderId(null)} />
       )}
       <ExplainExceptionDialog
         open={explainOpen}

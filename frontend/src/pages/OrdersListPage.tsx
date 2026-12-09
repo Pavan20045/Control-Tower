@@ -116,6 +116,47 @@ export function OrdersListPage() {
             <option value="LOW">LOW</option>
           </select>
         </FormField>
+        <FormField id="f-exc" label="Exception Type">
+          <select
+            id="f-exc"
+            value={sp.get("exception_type") ?? ""}
+            onChange={(e) => setParam("exception_type", e.target.value)}
+          >
+            <option value="">All</option>
+            <option value="BACKORDER">Backorder</option>
+            <option value="LATE_PROMISE">Late Promise</option>
+            <option value="DELAYED_RECEIPT">Delayed Receipt</option>
+            <option value="CANCELED_RECEIPT">Canceled Receipt</option>
+            <option value="HIGH_PRIORITY_SHORTAGE">High Priority Shortage</option>
+          </select>
+        </FormField>
+        <FormField id="f-date-field" label="Date Field">
+          <select
+            id="f-date-field"
+            value={sp.get("date_field") ?? "created"}
+            onChange={(e) => setParam("date_field", e.target.value)}
+          >
+            <option value="created">Created Date</option>
+            <option value="requested">Requested Ship Date</option>
+            <option value="promised">Promised Ship Date</option>
+          </select>
+        </FormField>
+        <FormField id="f-date-from" label="From Date">
+          <input
+            id="f-date-from"
+            type="date"
+            value={sp.get("date_from") ?? ""}
+            onChange={(e) => setParam("date_from", e.target.value)}
+          />
+        </FormField>
+        <FormField id="f-date-to" label="To Date">
+          <input
+            id="f-date-to"
+            type="date"
+            value={sp.get("date_to") ?? ""}
+            onChange={(e) => setParam("date_to", e.target.value)}
+          />
+        </FormField>
         <FormField id="f-sort" label="Sort">
           <select
             id="f-sort"
@@ -128,6 +169,9 @@ export function OrdersListPage() {
             <option value="risk">Highest Risk</option>
           </select>
         </FormField>
+        <button type="button" onClick={() => setSp(new URLSearchParams())}>
+          Clear Filters
+        </button>
       </FilterBar>
 
       {isLoading && <ViewState state={{ status: "loading", label: "Loading orders..." }} />}

@@ -41,3 +41,8 @@ Context includes: order header, line plans, allocations, dependent receipts, and
 - **Entity & confidence validation**: Every referenced code is resolved against MySQL. Unknown/ambiguous codes or `confidence < 0.5` are marked `applicable=false` with a reason and never applied.
 - **Version & plan guard on confirm**: `entity_versions` stores versions of affected orders, receipts, and inventory balances. Confirm locks affected `sku_locks` ascending, verifies versions AND resulting plans match the preview (`409` if changed), and rolls back all actions if any fail.
 - **Audit trail**: Every AI call (including failures) is persisted in `ai_interactions`; every applied action writes an `audit_log` entry with reason `"AI proposal #<id>: <explanation>"`.
+
+## Live Provider Configuration & Smoke Test
+- **OpenAI**: `AI_PROVIDER=openai`, `AI_BASE_URL=https://api.openai.com/v1`, `AI_MODEL=gpt-4o-mini`, `AI_API_KEY=<key>`.
+- **Gemini (OpenAI-compatible)**: `AI_PROVIDER=openai`, `AI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`, `AI_MODEL=gemini-2.5-flash`, `AI_API_KEY=<key>`.
+- **Smoke test**: `python -m scripts.ai_smoke` from `backend/` (refuses `AI_PROVIDER=mock`, rolls back all DB changes).

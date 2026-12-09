@@ -17,9 +17,7 @@ const ExceptionsPage = lazy(() =>
 const AiReviewPage = lazy(() =>
   import("./pages/AiReviewPage").then((m) => ({ default: m.AiReviewPage })),
 );
-const SkusPage = lazy(() =>
-  import("./pages/SkusPage").then((m) => ({ default: m.SkusPage })),
-);
+const SkusPage = lazy(() => import("./pages/SkusPage").then((m) => ({ default: m.SkusPage })));
 const SkuDetailPage = lazy(() =>
   import("./pages/SkuDetailPage").then((m) => ({ default: m.SkuDetailPage })),
 );

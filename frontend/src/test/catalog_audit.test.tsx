@@ -65,7 +65,7 @@ describe("AuditLogPage", () => {
     renderWithProviders(<AuditLogPage />, { role: "planner" });
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    await user.type(screen.getByLabelText(/Entity Type/i), "order");
+    await user.selectOptions(screen.getByLabelText(/Entity Type/i), "order");
     await waitFor(() =>
       expect(
         fetchMock.mock.calls.some((c) =>
