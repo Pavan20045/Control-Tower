@@ -1,0 +1,181 @@
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, Header
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
+from sqlalchemy.orm import Session
+
+from app.core.auth import User, get_current_user, require_planner
+from app.core.database import get_db
+from app.models.supply import ReceiptStatus
+from app.schemas.supply import (
+    InventoryAdjustRequest,
+    InventoryBalanceResponse,
+    ReceiptCreate,
+    ReceiptResponse,
+    ReceiptTransitionRequest,
+    ReceiptUpdate,
+)
+from app.services.idempotency import run_idempotent
+from app.services.supply import SupplyService
+
+router = APIRouter(tags=["supply"])
+
+
+@router.get("/inventory", response_model=list[InventoryBalanceResponse])
+def list_inventory(
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_user)],
+    sku_id: int | None = None,
+    location_id: int | None = None,
+) -> list[InventoryBalanceResponse]:
+    balances = SupplyService(db).list_balances(sku_id=sku_id, location_id=location_id)
+    return [InventoryBalanceResponse.model_validate(b) for b in balances]
+
+
+@router.post("/inventory/adjust", response_model=InventoryBalanceResponse)
+def adjust_inventory(
+    payload: InventoryAdjustRequest,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_planner)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> JSONResponse:
+    def _action() -> dict[str, Any]:
+        bal = SupplyService(db).adjust_inventory(payload, actor=user.username)
+        db.flush()
+        db.refresh(bal)
+        return dict(jsonable_encoder(InventoryBalanceResponse.model_validate(bal)))
+
+    return run_idempotent(
+        db=db,
+        idempotency_key=idempotency_key,
+        endpoint="POST /api/v1/inventory/adjust",
+        payload=payload,
+        status_code=200,
+        action=_action,
+    )
+
+
+@router.get("/receipts", response_model=list[ReceiptResponse])
+def list_receipts(
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_user)],
+    sku_id: int | None = None,
+    status: ReceiptStatus | None = None,
+) -> list[ReceiptResponse]:
+    receipts = SupplyService(db).list_receipts(sku_id=sku_id, status=status)
+    return [ReceiptResponse.model_validate(r) for r in receipts]
+
+
+@router.post("/receipts", response_model=ReceiptResponse, status_code=201)
+def create_receipt(
+    payload: ReceiptCreate,
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(require_planner)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> JSONResponse:
+    def _action() -> dict[str, Any]:
+        rec = SupplyService(db).create_receipt(payload)
+        db.flush()
+        db.refresh(rec)
+        return dict(jsonable_encoder(ReceiptResponse.model_validate(rec)))
+
+    return run_idempotent(
+        db=db,
+        idempotency_key=idempotency_key,
+        endpoint="POST /api/v1/receipts",
+        payload=payload,
+        status_code=201,
+        action=_action,
+    )
+
+
+@router.get("/receipts/{receipt_id}", response_model=ReceiptResponse)
+def get_receipt(
+    receipt_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_user)],
+) -> ReceiptResponse:
+    return ReceiptResponse.model_validate(SupplyService(db).get_receipt(receipt_id))
+
+
+@router.patch("/receipts/{receipt_id}", response_model=ReceiptResponse)
+def update_receipt(
+    receipt_id: int,
+    payload: ReceiptUpdate,
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(require_planner)],
+) -> ReceiptResponse:
+    return ReceiptResponse.model_validate(SupplyService(db).update_receipt(receipt_id, payload))
+
+
+@router.post("/receipts/{receipt_id}/ship-in-transit", response_model=ReceiptResponse)
+def ship_in_transit(
+    receipt_id: int,
+    payload: ReceiptTransitionRequest,
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(require_planner)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> JSONResponse:
+    def _action() -> dict[str, Any]:
+        rec = SupplyService(db).ship_in_transit(receipt_id, payload)
+        db.flush()
+        db.refresh(rec)
+        return dict(jsonable_encoder(ReceiptResponse.model_validate(rec)))
+
+    return run_idempotent(
+        db=db,
+        idempotency_key=idempotency_key,
+        endpoint=f"POST /api/v1/receipts/{receipt_id}/ship-in-transit",
+        payload=payload,
+        status_code=200,
+        action=_action,
+    )
+
+
+@router.post("/receipts/{receipt_id}/receive", response_model=ReceiptResponse)
+def receive_receipt(
+    receipt_id: int,
+    payload: ReceiptTransitionRequest,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_planner)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> JSONResponse:
+    def _action() -> dict[str, Any]:
+        rec = SupplyService(db).receive_receipt(receipt_id, payload, actor=user.username)
+        db.flush()
+        db.refresh(rec)
+        return dict(jsonable_encoder(ReceiptResponse.model_validate(rec)))
+
+    return run_idempotent(
+        db=db,
+        idempotency_key=idempotency_key,
+        endpoint=f"POST /api/v1/receipts/{receipt_id}/receive",
+        payload=payload,
+        status_code=200,
+        action=_action,
+    )
+
+
+@router.post("/receipts/{receipt_id}/cancel", response_model=ReceiptResponse)
+def cancel_receipt(
+    receipt_id: int,
+    payload: ReceiptTransitionRequest,
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(require_planner)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> JSONResponse:
+    def _action() -> dict[str, Any]:
+        rec = SupplyService(db).cancel_receipt(receipt_id, payload)
+        db.flush()
+        db.refresh(rec)
+        return dict(jsonable_encoder(ReceiptResponse.model_validate(rec)))
+
+    return run_idempotent(
+        db=db,
+        idempotency_key=idempotency_key,
+        endpoint=f"POST /api/v1/receipts/{receipt_id}/cancel",
+        payload=payload,
+        status_code=200,
+        action=_action,
+    )
