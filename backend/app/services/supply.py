@@ -44,7 +44,15 @@ class SupplyService:
             raise NotFoundError(f"Location {data.location_id} not found")
 
         lock_skus(self.db, [data.sku_id])
-        bal = self.inv_repo.get_balance(data.sku_id, data.location_id)
+        bal = self.db.scalar(
+            select(InventoryBalance)
+            .where(
+                InventoryBalance.sku_id == data.sku_id,
+                InventoryBalance.location_id == data.location_id,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         before_qty = bal.on_hand_qty if bal is not None else 0
         if bal is None:
             if data.version not in (0, 1):
