@@ -2,6 +2,7 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
 
 
 class DomainError(Exception):
@@ -75,4 +76,19 @@ def register_error_handlers(app: FastAPI) -> None:
                 }
             },
             headers=headers,
+        )
+
+    @app.exception_handler(IntegrityError)
+    async def handle_integrity_error(request: Request, exc: IntegrityError) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", None)
+        return JSONResponse(
+            status_code=409,
+            content={
+                "error": {
+                    "code": "CONFLICT",
+                    "message": "Resource already exists or violates a unique constraint",
+                    "details": None,
+                    "request_id": request_id,
+                }
+            },
         )
