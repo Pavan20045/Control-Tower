@@ -1,5 +1,7 @@
 from pathlib import Path
+from urllib.parse import urlsplit
 
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _ROOT_ENV = Path(__file__).resolve().parents[3] / ".env"
@@ -8,9 +10,20 @@ _ROOT_ENV = Path(__file__).resolve().parents[3] / ".env"
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
-    model_config = SettingsConfigDict(env_file=_ROOT_ENV, env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=_ROOT_ENV,
+        env_file_encoding="utf-8",
+        extra="ignore",
+        hide_input_in_errors=True,
+    )
 
     database_url: str = "mysql+pymysql://root:password@localhost:3306/control_tower"
+    cors_origins: list[str] = Field(default_factory=list)
+    demo_planner_token: SecretStr | None = None
+    demo_support_token: SecretStr | None = None
+    app_db_pool_size: int = Field(default=5, ge=1)
+    app_db_max_overflow: int = Field(default=10, ge=0)
+    app_db_pool_timeout: float = Field(default=30, gt=0)
     ai_provider: str = "mock"
     ai_api_key: str = ""
     ai_model: str = "gpt-4o-mini"
@@ -20,6 +33,47 @@ class Settings(BaseSettings):
     ai_rate_limit_per_min: int = 30
     log_level: str = "INFO"
     environment: str = "development"
+    render: bool = False
+
+    @property
+    def local_demo(self) -> bool:
+        return not self.render and self.environment.strip().lower() in {"development", "test"}
+
+    @property
+    def allowed_origins(self) -> list[str]:
+        local = ["http://localhost:5173"] if self.local_demo else []
+        return list(dict.fromkeys([*local, *self.cors_origins]))
+
+    @model_validator(mode="after")
+    def validate_hosted_settings(self) -> "Settings":
+        for origin in self.cors_origins:
+            url = urlsplit(origin)
+            if (
+                not url.hostname
+                or url.scheme not in ({"http", "https"} if self.local_demo else {"https"})
+                or url.username is not None
+                or origin != f"{url.scheme}://{url.netloc}"
+                or any(char.isspace() for char in origin)
+                or "*" in origin
+            ):
+                raise ValueError("CORS_ORIGINS must contain exact origins without paths")
+        return self
+
+    def validate_reviewer_credentials(self) -> None:
+        if not self.local_demo:
+            planner = self.demo_planner_token.get_secret_value() if self.demo_planner_token else ""
+            support = self.demo_support_token.get_secret_value() if self.demo_support_token else ""
+            if (
+                any(
+                    not 32 <= len(token) <= 512
+                    or not token.isascii()
+                    or not token.isprintable()
+                    or any(char.isspace() for char in token)
+                    for token in (planner, support)
+                )
+                or planner == support
+            ):
+                raise ValueError("Set two distinct strong reviewer credentials for hosted mode")
 
 
 settings = Settings()

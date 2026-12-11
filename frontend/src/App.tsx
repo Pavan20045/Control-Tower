@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
+import { ReviewerGate } from "./features/auth/ReviewerGate";
 
 const OrdersListPage = lazy(() =>
   import("./pages/OrdersListPage").then((m) => ({ default: m.OrdersListPage })),
@@ -36,23 +37,27 @@ const DashboardPage = lazy(() =>
 
 export function App() {
   return (
-    <AppShell>
-      <Suspense fallback={<p>Loading page...</p>}>
-        <Routes>
-          <Route path="/" element={<Navigate to="/orders" replace />} />
-          <Route path="/orders" element={<OrdersListPage />} />
-          <Route path="/orders/:id" element={<OrderDetailPage />} />
-          <Route path="/supply" element={<SupplyPage />} />
-          <Route path="/exceptions" element={<ExceptionsPage />} />
-          <Route path="/ai" element={<AiReviewPage />} />
-          <Route path="/skus" element={<SkusPage />} />
-          <Route path="/skus/:id" element={<SkuDetailPage />} />
-          <Route path="/locations" element={<LocationsPage />} />
-          <Route path="/locations/:id" element={<LocationDetailPage />} />
-          <Route path="/audit" element={<AuditLogPage />} />
-          <Route path="/dashboard" element={<DashboardPage />} />
-        </Routes>
-      </Suspense>
-    </AppShell>
+    <ReviewerGate>
+      {(onReviewerSignOut) => (
+        <AppShell onReviewerSignOut={onReviewerSignOut}>
+          <Suspense fallback={<p>Loading page...</p>}>
+            <Routes>
+              <Route path="/" element={<Navigate to="/orders" replace />} />
+              <Route path="/orders" element={<OrdersListPage />} />
+              <Route path="/orders/:id" element={<OrderDetailPage />} />
+              <Route path="/supply" element={<SupplyPage />} />
+              <Route path="/exceptions" element={<ExceptionsPage />} />
+              <Route path="/ai" element={<AiReviewPage />} />
+              <Route path="/skus" element={<SkusPage />} />
+              <Route path="/skus/:id" element={<SkuDetailPage />} />
+              <Route path="/locations" element={<LocationsPage />} />
+              <Route path="/locations/:id" element={<LocationDetailPage />} />
+              <Route path="/audit" element={<AuditLogPage />} />
+              <Route path="/dashboard" element={<DashboardPage />} />
+            </Routes>
+          </Suspense>
+        </AppShell>
+      )}
+    </ReviewerGate>
   );
 }

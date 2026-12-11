@@ -1,5 +1,7 @@
 # DeepFabric: MySQL and PostgreSQL deployment
 
+For the hosted reviewer UI and protected Render configuration, see [Hosted reviewer demo](RENDER_HOSTED_DEMO.md).
+
 ## Keep the reviewer path
 The take-home requires MySQL. Keep the existing MySQL setup and sample workflow for the reviewer. PostgreSQL is an additional hosted runtime, not a substitute for the assignment requirement. This patch does not copy or convert existing records.
 

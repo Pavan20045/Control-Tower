@@ -32,7 +32,13 @@ const NAV_GROUPS = [
   },
 ];
 
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({
+  children,
+  onReviewerSignOut,
+}: {
+  children: ReactNode;
+  onReviewerSignOut?: () => void;
+}) {
   const role = useSelector(selectRole);
   const dispatch = useDispatch();
   const location = useLocation();
@@ -227,57 +233,66 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </svg>
               )}
             </button>
-            <div className={styles.profileWrap}>
-              <button
-                type="button"
-                className={styles.profileBtn}
-                aria-label="Role switcher"
-                aria-expanded={roleMenuOpen}
-                onClick={() => setRoleMenuOpen((o) => !o)}
-              >
-                <span className={styles.avatar}>{role === "planner" ? "P" : "S"}</span>
-                <span>
-                  <div style={{ fontSize: "0.86rem", fontWeight: 600 }}>
-                    {role === "planner" ? "Planner" : "Support"}
+            {onReviewerSignOut ? (
+              <div className={styles.profileWrap}>
+                <span>{role === "planner" ? "Planner" : "Support"}</span>{" "}
+                <button type="button" className={styles.profileBtn} onClick={onReviewerSignOut}>
+                  Sign out
+                </button>
+              </div>
+            ) : (
+              <div className={styles.profileWrap}>
+                <button
+                  type="button"
+                  className={styles.profileBtn}
+                  aria-label="Role switcher"
+                  aria-expanded={roleMenuOpen}
+                  onClick={() => setRoleMenuOpen((o) => !o)}
+                >
+                  <span className={styles.avatar}>{role === "planner" ? "P" : "S"}</span>
+                  <span>
+                    <div style={{ fontSize: "0.86rem", fontWeight: 600 }}>
+                      {role === "planner" ? "Planner" : "Support"}
+                    </div>
+                    <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>
+                      {role === "planner" ? "Full access" : "Read-only"}
+                    </div>
+                  </span>
+                  <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>▾</span>
+                </button>
+                {roleMenuOpen && (
+                  <div className={styles.profileMenu}>
+                    <div className={styles.profileMenuLabel}>SWITCH ROLE</div>
+                    {(
+                      [
+                        ["planner", "Planner", "Full operational access"],
+                        ["support", "Support", "Restricted operational access"],
+                      ] as [Role, string, string][]
+                    ).map(([val, label, desc]) => (
+                      <button
+                        key={val}
+                        type="button"
+                        className={`${styles.profileOption} ${
+                          role === val ? styles.profileOptionActive : ""
+                        }`}
+                        onClick={() => {
+                          dispatch(setRole(val));
+                          setRoleMenuOpen(false);
+                        }}
+                      >
+                        <span>
+                          <div style={{ fontWeight: 600, fontSize: "0.86rem" }}>{label}</div>
+                          <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                            {desc}
+                          </div>
+                        </span>
+                        {role === val && <span>✓</span>}
+                      </button>
+                    ))}
                   </div>
-                  <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>
-                    {role === "planner" ? "Full access" : "Read-only"}
-                  </div>
-                </span>
-                <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>▾</span>
-              </button>
-              {roleMenuOpen && (
-                <div className={styles.profileMenu}>
-                  <div className={styles.profileMenuLabel}>SWITCH ROLE</div>
-                  {(
-                    [
-                      ["planner", "Planner", "Full operational access"],
-                      ["support", "Support", "Restricted operational access"],
-                    ] as [Role, string, string][]
-                  ).map(([val, label, desc]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      className={`${styles.profileOption} ${
-                        role === val ? styles.profileOptionActive : ""
-                      }`}
-                      onClick={() => {
-                        dispatch(setRole(val));
-                        setRoleMenuOpen(false);
-                      }}
-                    >
-                      <span>
-                        <div style={{ fontWeight: 600, fontSize: "0.86rem" }}>{label}</div>
-                        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                          {desc}
-                        </div>
-                      </span>
-                      {role === val && <span>✓</span>}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
           </div>
         </header>
         <main className={styles.content}>{children}</main>

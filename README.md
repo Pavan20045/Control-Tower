@@ -2,6 +2,14 @@
 
 A standalone web application for promising ship dates accurately, monitoring fulfillment risk, and taking corrective planner actions when supply or demand changes.
 
+## Reviewer access
+
+**The official assignment path is local MySQL 8.** The setup below runs without a hosted service or AI credentials using the mock provider. For a quick walkthrough, open **O-2001** to see how physical stock and receipt **R-101** contribute to its promise, then check the related exception and use Planning Studio to preview a receipt delay without confirming it.
+
+**Hosted demo:** Deployment URLs will be added after the frontend and API pass live checks. The hosted frontend requires a reviewer credential shared privately. The server assigns Planner or Support access; the role cannot be changed in the hosted UI. Refresh or sign out to clear the session. Do not commit reviewer credentials or database/API keys.
+
+Supabase PostgreSQL is an additional hosting option, not a replacement for the assignment's MySQL path. The [hosted deployment runbook](docs/RENDER_HOSTED_DEMO.md) covers Render, TLS, separate database roles, and guarded sample import. The development seed resets local application tables; never run it against the hosted database. Free hosting may start slowly after inactivity, and a live free-tier AI provider may throttle requests. Local mock AI remains the deterministic reviewer fallback.
+
 ## Features
 
 **Core (Implemented)**
@@ -12,20 +20,19 @@ A standalone web application for promising ship dates accurately, monitoring ful
 - **Exceptions Queue & Planner Actions**: Derived exception lifecycle (`LATE_PROMISE`, `BACKORDER`, `DELAYED_RECEIPT`, `CANCELED_RECEIPT`, `HIGH_PRIORITY_SHORTAGE`) + `expedite-receipt`, `reassign-location`, `override-promised-date`, `split-shipment`, and `GET /api/v1/audit-logs`.
 - **Search, Filters, Sorting, Pagination**: DB-side `GET /api/v1/orders` with `q`, `status`, `priority`, `exception_type`, `date_field`, `date_from`/`date_to`, `sort`, `page`/`page_size`.
 - **AI Capabilities**:
-  - **Planner Note -> Structured Update**: LLM parses free-text notes into strict JSON, resolves entities against MySQL, runs a rolled-back savepoint dry-run preview, and applies atomically on confirm with version & plan guards.
+  - **Planner Note -> Structured Update**: The AI provider parses free-text notes into strict JSON, resolves entities against the application database, runs a rolled-back savepoint dry-run preview, and applies atomically on confirm with version & plan guards.
   - **Exception Summary**: Advisory `{what_happened, current_plan, next_best_actions}` for orders with open exceptions.
-- **Frontend**: React + TypeScript (strict) + Redux Toolkit (RTK Query) + Vite: Orders List (`/orders`), Order Detail (`/orders/:id`), Supply Management (`/supply`).
+- **Frontend**: React + TypeScript (strict) + Redux Toolkit (RTK Query) + Vite: Orders List (`/orders`), Order Detail (`/orders/:id`), Supply, Dashboard, SKUs, Locations, Exceptions, AI Planning Studio, and Audit Logs.
 
 **Not Implemented / Stretch**
 - AI Customer Communication Draft (stretch) and AI SKU Shortage Insights (optional).
-- Dedicated frontend pages for SKUs/Locations CRUD, Exceptions Queue, AI Review, and Audit Log (backend APIs are implemented and tested).
 
 ---
 
 ## Tech Stack & Dependencies
 
 - **Frontend**: React 18, TypeScript (strict), Redux Toolkit + RTK Query (server state & cache invalidation), React Router (lazy routes), Vite, `@fontsource/source-sans-3` (self-hosted font), Vitest + Testing Library, ESLint + Prettier.
-- **Backend**: FastAPI (REST `/api/v1`), Pydantic + pydantic-settings (validation & env config), SQLAlchemy 2.0 + PyMySQL (ORM & MySQL driver), Alembic (schema migrations), HTTPX (OpenAI-compatible AI HTTP calls & test client), pytest + ruff + mypy.
+- **Backend**: FastAPI (REST `/api/v1`), Pydantic + pydantic-settings (validation & env config), SQLAlchemy 2.0 with PyMySQL and optional PostgreSQL via Psycopg 3, Alembic (schema migrations), HTTPX (OpenAI-compatible AI HTTP calls & test client), pytest + ruff + mypy.
 - **Database**: MySQL 8.x (with `READ COMMITTED` isolation and `SELECT ... FOR UPDATE` on `sku_locks`).
 - **In-Process Substitutions**: Rate limiting (token bucket) and circuit breaking are implemented in-process rather than adding Redis/Celery, keeping deployment single-process.
 
@@ -34,7 +41,7 @@ A standalone web application for promising ship dates accurately, monitoring ful
 ## Setup & Run
 
 ### Prerequisites
-- Python 3.10+, Node.js 18+, MySQL 8.x running on `localhost:3306`.
+- Python 3.10+, Node.js 22 LTS, MySQL 8.x running on `localhost:3306`.
 
 ### 1. Create MySQL Databases & User
 ```sql
@@ -47,10 +54,11 @@ FLUSH PRIVILEGES;
 ```
 
 ### 2. Environment Variables
-Copy `.env.example` to `.env` in the repo root and set:
+Create a private `.env` at the repo root and set:
 ```env
 DATABASE_URL=mysql+pymysql://scp_user:<password>@localhost:3306/scp_dev
 TEST_DATABASE_URL=mysql+pymysql://scp_user:<password>@localhost:3306/scp_test
+ENVIRONMENT=development
 AI_PROVIDER=mock
 AI_API_KEY=
 AI_MODEL=gpt-4o-mini
@@ -72,7 +80,7 @@ backend\.venv\Scripts\uvicorn app.main:app --app-dir backend --reload --port 800
 
 # Terminal 2 (Frontend on :5173, proxies /api -> :8000)
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 

@@ -1,14 +1,19 @@
 import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
+import { apiBaseUrl } from "./apiConfig";
+import { reviewerCredential } from "../features/auth/reviewerSession";
 import type { Role } from "../types/api";
 
 export const baseApi = createApi({
   reducerPath: "api",
   baseQuery: fetchBaseQuery({
-    baseUrl: "/api/v1",
+    baseUrl: apiBaseUrl,
     prepareHeaders: (headers, { getState }) => {
-      const state = getState() as { auth: { role: Role } };
-      const token = state.auth.role === "planner" ? "planner-token" : "support-token";
-      headers.set("Authorization", `Bearer ${token}`);
+      let token = reviewerCredential();
+      if (import.meta.env.DEV) {
+        const state = getState() as { auth: { role: Role } };
+        token = state.auth.role === "planner" ? "planner-token" : "support-token";
+      }
+      if (token) headers.set("Authorization", `Bearer ${token}`);
       return headers;
     },
   }),
