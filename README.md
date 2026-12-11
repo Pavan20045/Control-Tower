@@ -6,7 +6,11 @@ A standalone web application for promising ship dates accurately, monitoring ful
 
 **The official assignment path is local MySQL 8.** The setup below runs without a hosted service or AI credentials using the mock provider. For a quick walkthrough, open **O-2001** to see how physical stock and receipt **R-101** contribute to its promise, then check the related exception and use Planning Studio to preview a receipt delay without confirming it.
 
-**Hosted demo:** Deployment URLs will be added after the frontend and API pass live checks. The hosted frontend requires a reviewer credential shared privately. The server assigns Planner or Support access; the role cannot be changed in the hosted UI. Refresh or sign out to clear the session. Do not commit reviewer credentials or database/API keys.
+**Optional hosted demo (synthetic data):** [Open the reviewer app](https://deepfabric-control-tower.onrender.com) · [Backend health](https://deepfabric-control-tower-api.onrender.com/api/v1/health) · [Deployment branch](https://github.com/Pavan20045/Control-Tower/tree/deployment/supabase).
+
+1. Open the reviewer app and enter the credential provided separately by the submitter. Do not put it in a URL, issue, or public comment.
+2. Use **Planner** for Planning Studio and authorized planner actions, or **Support** for read-only review of operational data. The server assigns the role; it cannot be switched in the hosted UI. Refresh or sign out to clear the session.
+3. On the hosted demo, preview actions without confirming them to keep the shared sample scenario unchanged. If the backend is waking up, wait for the health link to report ready, then retry sign-in. Use local MySQL and mock AI if the free services are unavailable or rate-limited.
 
 Supabase PostgreSQL is an additional hosting option, not a replacement for the assignment's MySQL path. The [hosted deployment runbook](docs/RENDER_HOSTED_DEMO.md) covers Render, TLS, separate database roles, and guarded sample import. The development seed resets local application tables; never run it against the hosted database. Free hosting may start slowly after inactivity, and a live free-tier AI provider may throttle requests. Local mock AI remains the deterministic reviewer fallback.
 
@@ -106,7 +110,7 @@ npm run build
 ## Architecture & Request Flow
 
 1. **UI -> Redux**: User submits a form; `useIdempotentKey` attaches a UUID `Idempotency-Key` header.
-2. **RTK Query -> API**: `fetchBaseQuery` sends `Authorization: Bearer <planner-token|support-token>` to `/api/v1/...`.
+2. **RTK Query -> API**: `fetchBaseQuery` sends `Authorization: Bearer <credential>` to `/api/v1/...`.
 3. **Validation**: FastAPI + Pydantic validate input; `require_planner` enforces RBAC.
 4. **Transaction & Lock**: Service acquires `SELECT ... FOR UPDATE` on `sku_locks` in ascending `sku_id` order (`READ COMMITTED` isolation), checks `version` (`409` if stale), mutates state, and writes `audit_log`.
 5. **Engine**: `recompute_skus` runs the pure `app/engine/allocation.py`, atomically replaces `line_plans` and `allocations` for the locked SKUs, and refreshes `order_exceptions`.
