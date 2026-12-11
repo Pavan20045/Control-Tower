@@ -30,14 +30,15 @@ const ACTION_OPTIONS = [
   { value: "RECEIPT_UPDATE", label: "Receipt Updated" },
   { value: "RECEIPT_RECEIVE", label: "Receipt Received" },
   { value: "RECEIPT_CANCEL", label: "Receipt Canceled" },
-  { value: "EXPEDITE_RECEIPT", label: "Receipt Expedited" },
-  { value: "REASSIGN_LOCATION", label: "Fulfillment Location Reassigned" },
-  { value: "OVERRIDE_PROMISED_DATE", label: "Promised Date Overridden" },
-  { value: "SPLIT_SHIPMENT", label: "Partial Shipment Recorded" },
+  { value: "ACTION_EXPEDITE_RECEIPT", label: "Receipt Expedited" },
+  { value: "ACTION_REASSIGN_LOCATION", label: "Fulfillment Location Reassigned" },
+  { value: "ACTION_OVERRIDE_PROMISED_DATE", label: "Promised Date Overridden" },
+  { value: "ACTION_SPLIT_SHIPMENT", label: "Partial Shipment Recorded" },
   { value: "AI_PROPOSAL_CONFIRM", label: "AI Proposal Approved" },
 ];
 
 const FIELD_LABELS: Record<string, string> = {
+  status: "Status",
   expected_arrival_time: "Expected Arrival",
   preferred_location_id: "Preferred Warehouse",
   promised_date: "Promised Ship Date",
@@ -45,6 +46,18 @@ const FIELD_LABELS: Record<string, string> = {
   on_hand_qty: "On-Hand Quantity",
   requested_qty: "Requested Quantity",
   shipped_qty: "Shipped Quantity",
+};
+
+const STATUS_LABELS: Record<string, string> = {
+  DRAFT: "Draft",
+  CONFIRMED: "Confirmed",
+  FULFILLING: "Fulfilling",
+  PARTIALLY_SHIPPED: "Partially Shipped",
+  SHIPPED: "Shipped",
+  CANCELED: "Canceled",
+  PLANNED: "Planned",
+  IN_TRANSIT: "In Transit",
+  RECEIVED: "Received",
 };
 
 function formatDateParts(iso: string): { date: string; time: string } {
@@ -63,8 +76,14 @@ function formatDateParts(iso: string): { date: string; time: string } {
   };
 }
 
-function formatVal(val: unknown): string {
-  if (val === null || val === undefined) return "Not applicable";
+function formatVal(val: unknown, present: boolean): string {
+  if (!present) return "Not recorded";
+  if (val === null || val === undefined) return "Not specified";
+  if (typeof val === "string" && val in STATUS_LABELS) return STATUS_LABELS[val];
+  if (typeof val === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(val)) {
+    const dt = formatDateParts(val);
+    return `${dt.date}, ${dt.time}`;
+  }
   if (typeof val === "object") return JSON.stringify(val);
   return String(val);
 }
@@ -84,13 +103,15 @@ function buildDiffRows(
   const keys = Array.from(new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]));
   return keys
     .map((k) => {
+      const prevPresent = Boolean(before && k in before);
+      const nextPresent = Boolean(after && k in after);
       const prev = before?.[k];
       const next = after?.[k];
       const changed = JSON.stringify(prev) !== JSON.stringify(next);
       return {
         field: FIELD_LABELS[k] ?? k.replace(/_/g, " "),
-        prev: formatVal(prev),
-        next: formatVal(next),
+        prev: formatVal(prev, prevPresent),
+        next: formatVal(next, nextPresent),
         changed,
       };
     })
@@ -223,7 +244,10 @@ export function AuditLogPage() {
                                       </div>
                                       {a.related_link && (
                                         <div>
-                                          <Link to={a.related_link}>Open Related Entity →</Link>
+                                          <Link to={a.related_link}>
+                                            View{" "}
+                                            {a.entity_label ?? `${a.entity_type} #${a.entity_id}`} →
+                                          </Link>
                                         </div>
                                       )}
                                     </div>
@@ -279,25 +303,52 @@ export function AuditLogPage() {
                                         </table>
                                       )}
                                     </div>
-                                    <details>
-                                      <summary style={{ cursor: "pointer", fontSize: "0.85rem" }}>
+                                    <details className={styles.techAccordion}>
+                                      <summary className={styles.techSummary}>
                                         Technical Details
                                       </summary>
-                                      <div
-                                        style={{
-                                          display: "grid",
-                                          gridTemplateColumns: "1fr 1fr",
-                                          gap: "0.75rem",
-                                          marginTop: "0.5rem",
-                                        }}
-                                      >
-                                        <div>
+                                      <div className={styles.techGrid}>
+                                        <div className={styles.techCard}>
                                           <strong>Before</strong>
-                                          <pre>{JSON.stringify(a.before_json, null, 2)}</pre>
+                                          {a.before_json && Object.keys(a.before_json).length > 0 ? (
+                                            <div className={styles.techKvList}>
+                                              {Object.entries(a.before_json).map(([k, v]) => (
+                                                <div key={k} className={styles.techKvRow}>
+                                                  <span className={styles.techKvKey}>{k}</span>
+                                                  <span className={styles.techKvVal}>
+                                                    {v === null || v === undefined
+                                                      ? "null"
+                                                      : typeof v === "object"
+                                                        ? JSON.stringify(v)
+                                                        : String(v)}
+                                                  </span>
+                                                </div>
+                                              ))}
+                                            </div>
+                                          ) : (
+                                            <p className={styles.timeSub}>No prior payload</p>
+                                          )}
                                         </div>
-                                        <div>
+                                        <div className={styles.techCard}>
                                           <strong>After</strong>
-                                          <pre>{JSON.stringify(a.after_json, null, 2)}</pre>
+                                          {a.after_json && Object.keys(a.after_json).length > 0 ? (
+                                            <div className={styles.techKvList}>
+                                              {Object.entries(a.after_json).map(([k, v]) => (
+                                                <div key={k} className={styles.techKvRow}>
+                                                  <span className={styles.techKvKey}>{k}</span>
+                                                  <span className={styles.techKvVal}>
+                                                    {v === null || v === undefined
+                                                      ? "null"
+                                                      : typeof v === "object"
+                                                        ? JSON.stringify(v)
+                                                        : String(v)}
+                                                  </span>
+                                                </div>
+                                              ))}
+                                            </div>
+                                          ) : (
+                                            <p className={styles.timeSub}>No updated payload</p>
+                                          )}
                                         </div>
                                       </div>
                                     </details>

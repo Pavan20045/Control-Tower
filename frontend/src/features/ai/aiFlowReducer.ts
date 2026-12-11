@@ -68,7 +68,11 @@ export function aiFlowReducer(state: AiFlowState, event: AiFlowEvent): AiFlowSta
       const selectedIndices = exists
         ? state.selectedIndices.filter((i) => i !== event.index)
         : [...state.selectedIndices, event.index].sort((a, b) => a - b);
-      return { ...state, selectedIndices };
+      return {
+        ...state,
+        selectedIndices,
+        proposal: state.proposal ? { ...state.proposal, preview: [] } : null,
+      };
     }
 
     case "PREVIEW_SUCCESS":
@@ -76,7 +80,6 @@ export function aiFlowReducer(state: AiFlowState, event: AiFlowEvent): AiFlowSta
       return {
         ...state,
         proposal: event.proposal,
-        selectedIndices: event.proposal.selected_indices,
         errorMessage: null,
       };
 

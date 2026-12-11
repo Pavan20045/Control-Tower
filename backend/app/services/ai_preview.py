@@ -26,19 +26,31 @@ from app.services.supply import SupplyService
 def build_planner_context(db: Session, note: str) -> str:
     """Build JSON context of locations, active receipts, and mentioned + active orders."""
     locs = [loc.code for loc in db.scalars(select(Location).order_by(Location.code))]
-    recs = [
-        {
-            "receipt_code": r.receipt_code,
-            "status": r.status.value,
-            "eta": r.expected_arrival_time.isoformat(),
-        }
-        for r in db.scalars(
+    mentioned = {m.lstrip("#") for m in re.findall(r"#?([A-Za-z0-9_-]+)", note)}
+    named_receipts = (
+        list(db.scalars(select(Receipt).where(Receipt.receipt_code.in_(mentioned))))
+        if mentioned
+        else []
+    )
+    active_receipts = list(
+        db.scalars(
             select(Receipt)
             .where(Receipt.status.in_([ReceiptStatus.PLANNED, ReceiptStatus.IN_TRANSIT]))
             .limit(100)
         )
-    ]
-    mentioned = {m.lstrip("#") for m in re.findall(r"#?([A-Za-z0-9_-]+)", note)}
+    )
+    seen_rec_ids: set[int] = set()
+    recs = []
+    for r in [*named_receipts, *active_receipts]:
+        if r.id not in seen_rec_ids:
+            seen_rec_ids.add(r.id)
+            recs.append(
+                {
+                    "receipt_code": r.receipt_code,
+                    "status": r.status.value,
+                    "eta": r.expected_arrival_time.isoformat(),
+                }
+            )
     named_orders = (
         list(db.scalars(select(Order).where(Order.order_number.in_(mentioned))))
         if mentioned

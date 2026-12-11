@@ -53,7 +53,8 @@ describe("ExceptionsPage", () => {
     renderWithProviders(<ExceptionsPage />, { role: "planner", route: "/exceptions" });
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    await user.selectOptions(screen.getByLabelText(/Type/i), "BACKORDER");
+    await user.click(screen.getByLabelText(/Type/i));
+    await user.click(screen.getByRole("option", { name: "Backorder" }));
     await waitFor(() =>
       expect(
         fetchMock.mock.calls.some((c) =>

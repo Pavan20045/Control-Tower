@@ -6,36 +6,137 @@
 
 body {
   margin: 0;
-  font-family: var(--font-sans);
-  background: var(--bg-page);
+  font-family:
+    "Outfit",
+    system-ui,
+    -apple-system,
+    sans-serif;
+  background: var(--bg-canvas);
   color: var(--text-primary);
   line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
 }
 
-:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
+a {
+  color: var(--accent-primary);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  padding: 0.45rem 0.75rem;
+  transition:
+    border-color var(--transition-fast),
+    background-color var(--transition-fast);
 }
 
 button {
-  font: inherit;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+select {
+  appearance: none;
+  background-color: #fffcf8;
+  color: #3e362e;
+  border: 1px solid #ac8968;
+  border-radius: 8px;
+  padding: 0.45rem 2rem 0.45rem 0.75rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23865D36' stroke-width='2.5'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.65rem center;
   cursor: pointer;
 }
 
-button:disabled {
-  opacity: 0.55;
+select:focus-visible {
+  outline: 2px solid #ac8968;
+  outline-offset: 1px;
+  border-color: #865d36;
+}
+
+select option {
+  background-color: #fffcf8;
+  color: #3e362e;
+  border-radius: 6px;
+  padding: 0.45rem 0.65rem;
+  transition: background-color 150ms ease;
+}
+
+select option:hover:not(:disabled) {
+  background-color: #e8dacb;
+}
+
+select option:checked {
+  background-color: #865d36;
+  color: #ffffff;
+}
+
+select option:checked:hover {
+  background-color: #704a2b;
+  color: #ffffff;
+}
+
+select option:disabled {
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-  }
+[data-theme="dark"] select {
+  background-color: #3e362e;
+  color: #f5f1ec;
+  border-color: #ac8968;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23EADACB' stroke-width='2.5'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
 }
 
-body {
-  overflow-x: clip;
+[data-theme="dark"] select option {
+  background-color: #3e362e;
+  color: #f5f1ec;
+}
+
+[data-theme="dark"] select option:hover:not(:disabled) {
+  background-color: #51473e;
+}
+
+[data-theme="dark"] select option:checked {
+  background-color: #865d36;
+  color: #ffffff;
+}
+
+[data-theme="dark"] select option:checked:hover {
+  background-color: #704a2b;
+  color: #ffffff;
+}
+
+button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--accent-primary);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
 }

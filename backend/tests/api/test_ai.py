@@ -115,6 +115,7 @@ def test_planner_note_parse_preview_and_confirm(client: TestClient, db_session: 
     # Confirm applies all 3 actions and audits
     conf = client.post(
         f"/api/v1/ai/proposals/{prop['id']}/confirm",
+        json={"action_indices": prop["selected_indices"], "preview_hash": prop["preview_hash"]},
         headers={**PLANNER, "Idempotency-Key": "ai-c1"},
     )
     assert conf.status_code == 200
@@ -129,6 +130,7 @@ def test_planner_note_parse_preview_and_confirm(client: TestClient, db_session: 
     assert (
         client.post(
             f"/api/v1/ai/proposals/{prop['id']}/confirm",
+            json={"action_indices": prop["selected_indices"], "preview_hash": prop["preview_hash"]},
             headers={**PLANNER, "Idempotency-Key": "ai-c1-again"},
         ).status_code
         == 409
@@ -150,6 +152,10 @@ def test_preview_subset_sets_edited_decision(client: TestClient, db_session: Ses
     assert prev.status_code == 200
     conf = client.post(
         f"/api/v1/ai/proposals/{prop['id']}/confirm",
+        json={
+            "action_indices": prev.json()["selected_indices"],
+            "preview_hash": prev.json()["preview_hash"],
+        },
         headers={**PLANNER, "Idempotency-Key": "ai-psub-conf"},
     )
     assert conf.status_code == 200
@@ -171,6 +177,7 @@ def test_proposal_stale_version_returns_409(client: TestClient) -> None:
     )
     conf = client.post(
         f"/api/v1/ai/proposals/{prop['id']}/confirm",
+        json={"action_indices": prop["selected_indices"], "preview_hash": prop["preview_hash"]},
         headers={**PLANNER, "Idempotency-Key": "ai-c2"},
     )
     assert conf.status_code == 409
@@ -192,6 +199,7 @@ def test_proposal_changed_plan_returns_409(
     monkeypatch.setattr("app.services.planning.today_utc", lambda: base_today + timedelta(days=10))
     conf = client.post(
         f"/api/v1/ai/proposals/{prop['id']}/confirm",
+        json={"action_indices": prop["selected_indices"], "preview_hash": prop["preview_hash"]},
         headers={**PLANNER, "Idempotency-Key": "ai-cp-2"},
     )
     assert conf.status_code == 409
@@ -219,6 +227,7 @@ def test_one_failing_action_rolls_back_all(client: TestClient, db_session: Sessi
     ):
         client.post(
             f"/api/v1/ai/proposals/{prop['id']}/confirm",
+            json={"action_indices": prop["selected_indices"], "preview_hash": prop["preview_hash"]},
             headers={**PLANNER, "Idempotency-Key": "ai-rb-2"},
         )
 
@@ -434,3 +443,91 @@ def test_summary_context_enriched_and_id_free(client: TestClient) -> None:
         assert "sku_code" in sent_prompt
         assert "product_name" in sent_prompt
         assert "competing_demand" in sent_prompt
+
+
+def test_two_client_confirm_mismatch_returns_409_without_mutation(
+    client: TestClient, db_session: Session
+) -> None:
+    _, _, rec_id, _ = _seed_ai_scenario(client)
+    with patch("app.services.ai_proposals.get_ai_provider") as mock_get:
+        mock_get.return_value.complete.return_value = (
+            '{"actions": ['
+            '{"type": "DELAY_RECEIPT", "receipt_code": "R-AI-1", "days": 2, "confidence": 0.9, "explanation": "A"},'
+            '{"type": "DELAY_RECEIPT", "receipt_code": "R-AI-1", "days": 4, "confidence": 0.9, "explanation": "B"}'
+            "]}"
+        )
+        prop = client.post(
+            "/api/v1/ai/proposals",
+            json={"note": "Delay R-AI-1 by 2 or 4 days"},
+            headers={**PLANNER, "Idempotency-Key": "2c-gen"},
+        )
+        assert prop.status_code == 201
+        pid = prop.json()["id"]
+
+    # Client A previews [0], Client B overwrites preview to [1]
+    assert (
+        client.post(
+            f"/api/v1/ai/proposals/{pid}/preview",
+            json={"action_indices": [0]},
+            headers={**PLANNER, "Idempotency-Key": "2c-prev-a"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/api/v1/ai/proposals/{pid}/preview",
+            json={"action_indices": [1]},
+            headers={**PLANNER, "Idempotency-Key": "2c-prev-b"},
+        ).status_code
+        == 200
+    )
+
+    # Client A confirms its reviewed [0] -> rejected with 409, no mutation
+    conf = client.post(
+        f"/api/v1/ai/proposals/{pid}/confirm",
+        json={"action_indices": [0], "preview_hash": prop.json()["preview_hash"]},
+        headers={**PLANNER, "Idempotency-Key": "2c-conf-a"},
+    )
+    assert conf.status_code == 409
+    rec = client.get(f"/api/v1/receipts/{rec_id}", headers=PLANNER).json()
+    assert rec["version"] == 1
+
+    # Identical action_indices with stale preview_hash -> 409
+    conf_stale_hash = client.post(
+        f"/api/v1/ai/proposals/{pid}/confirm",
+        json={"action_indices": [1], "preview_hash": "0000000000000000"},
+        headers={**PLANNER, "Idempotency-Key": "2c-conf-stale-hash"},
+    )
+    assert conf_stale_hash.status_code == 409
+
+
+def test_ambiguous_or_incomplete_delay_requests_clarification(client: TestClient) -> None:
+    _seed_ai_scenario(client)
+    for idx, note in enumerate(
+        [
+            "Please delay the shipment",
+            "Either R-101 or R-102 slips by 3 days, but I do not know which receipt.",
+        ]
+    ):
+        res = client.post(
+            "/api/v1/ai/proposals",
+            json={"note": note},
+            headers={**PLANNER, "Idempotency-Key": f"ambig-{idx}"},
+        )
+        assert res.status_code == 201
+        body = res.json()
+        assert len(body["actions"]) == 1
+        assert body["actions"][0]["applicable"] is False
+        assert "clarification" in body["actions"][0]["explanation"].lower()
+
+        # Empty selection confirmation must return 422 and keep status PENDING
+        conf = client.post(
+            f"/api/v1/ai/proposals/{body['id']}/confirm",
+            json={"action_indices": [], "preview_hash": body["preview_hash"]},
+            headers={**PLANNER, "Idempotency-Key": f"ambig-conf-{idx}"},
+        )
+        assert conf.status_code == 422
+        assert (
+            client.get(f"/api/v1/ai/proposals/{body['id']}", headers=PLANNER).json()["status"]
+            == "PENDING"
+        )

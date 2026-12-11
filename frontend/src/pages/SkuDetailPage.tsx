@@ -2,17 +2,29 @@ import { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 import { Link, useParams } from "react-router-dom";
 import { selectRole } from "../features/auth/authSlice";
-import { useGetSkuQuery, useUpdateSkuMutation } from "../features/catalog/catalogApi";
+import {
+  useGetLocationsQuery,
+  useGetSkuQuery,
+  useUpdateSkuMutation,
+} from "../features/catalog/catalogApi";
+import { useGetExceptionsQuery } from "../features/exceptions/exceptionsApi";
+import { useGetInventoryQuery, useGetReceiptsQuery } from "../features/supply/supplyApi";
 import { SkuTimelinePanel } from "../features/orders/SkuTimelinePanel";
 import { FormField } from "../components/FormField";
 import { ViewState } from "../components/ViewState";
 import { parseApiError } from "../utils/errors";
+import { formatDateOnly } from "../utils/format";
 
 export function SkuDetailPage() {
   const { id } = useParams<{ id: string }>();
   const skuId = Number(id);
   const role = useSelector(selectRole);
   const skuQuery = useGetSkuQuery(skuId, { skip: !Number.isFinite(skuId) });
+  const locsQuery = useGetLocationsQuery();
+  const invQuery = useGetInventoryQuery({ sku_id: skuId }, { skip: !Number.isFinite(skuId) });
+  const recQuery = useGetReceiptsQuery({ sku_id: skuId }, { skip: !Number.isFinite(skuId) });
+  const excQuery = useGetExceptionsQuery({ status: "open", page: 1, page_size: 100 });
+  const [tab, setTab] = useState<"inventory" | "receipts" | "timeline" | "exceptions">("inventory");
   const [updateSku, { isLoading: isSaving }] = useUpdateSkuMutation();
 
   const [name, setName] = useState("");
@@ -55,6 +67,16 @@ export function SkuDetailPage() {
       }
     }
   }
+
+  const locs = locsQuery.data ?? [];
+  const invRows = invQuery.data ?? [];
+  const recRows = recQuery.data ?? [];
+  const excRows = (excQuery.data ?? []).filter((e) => e.sku_code === skuQuery.data?.sku_code);
+  const totalOnHand = invRows.reduce((sum, r) => sum + r.on_hand_qty, 0);
+  const locName = (id: number) => {
+    const l = locs.find((x) => x.id === id);
+    return l ? `${l.name} (${l.code})` : `Location #${id}`;
+  };
 
   const viewState = skuQuery.isLoading
     ? ({ status: "loading" } as const)
@@ -107,7 +129,251 @@ export function SkuDetailPage() {
                     </button>
                   </form>
                 )}
-                <SkuTimelinePanel skuId={skuQuery.data.id} locationIds={[]} />
+                <div
+                  style={{
+                    background: "linear-gradient(135deg, #3e362e, #2f2822)",
+                    color: "#ffffff",
+                    padding: "1.25rem 1.5rem",
+                    borderRadius: 12,
+                    marginBottom: "1rem",
+                  }}
+                >
+                  <h2 style={{ margin: 0 }}>{skuQuery.data.name}</h2>
+                  <div style={{ fontSize: "0.88rem", color: "#d6ccc2", marginTop: "0.25rem" }}>
+                    {skuQuery.data.sku_code} · Lead time: {skuQuery.data.lead_time_days} days
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                    gap: "0.75rem",
+                    marginBottom: "1rem",
+                  }}
+                >
+                  <div
+                    style={{
+                      padding: "0.85rem",
+                      border: "1px solid var(--border-default)",
+                      borderRadius: 8,
+                      background: "var(--bg-surface)",
+                    }}
+                  >
+                    <strong style={{ fontSize: "1.35rem" }}>{totalOnHand}</strong>
+                    <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
+                      Physical stock
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      padding: "0.85rem",
+                      border: "1px solid var(--border-default)",
+                      borderRadius: 8,
+                      background: "var(--bg-surface)",
+                    }}
+                  >
+                    <strong style={{ fontSize: "1.35rem" }}>{recRows.length}</strong>
+                    <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
+                      Inbound receipts
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      padding: "0.85rem",
+                      border: "1px solid var(--border-default)",
+                      borderRadius: 8,
+                      background: "var(--bg-surface)",
+                    }}
+                  >
+                    <strong style={{ fontSize: "1.35rem", color: "var(--color-danger)" }}>
+                      {excRows.length}
+                    </strong>
+                    <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
+                      Exceptions
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: "flex",
+                    gap: "0.5rem",
+                    marginBottom: "0.85rem",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  {(
+                    [
+                      ["inventory", `Inventory (${invRows.length})`],
+                      ["receipts", `Inbound Receipts (${recRows.length})`],
+                      ["timeline", "ATP Timeline"],
+                      ["exceptions", `Exceptions (${excRows.length})`],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setTab(key)}
+                      style={{
+                        background: tab === key ? "var(--accent-primary)" : "var(--bg-surface)",
+                        color: tab === key ? "#ffffff" : "var(--text-primary)",
+                        border: "1px solid var(--border-default)",
+                        borderRadius: 8,
+                        padding: "0.45rem 0.9rem",
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {tab === "inventory" && (
+                  <div
+                    style={{
+                      background: "var(--bg-surface)",
+                      border: "1px solid var(--border-default)",
+                      borderRadius: 8,
+                      padding: "0.9rem",
+                      marginBottom: "1rem",
+                    }}
+                  >
+                    {invRows.length === 0 ? (
+                      <p style={{ margin: 0, color: "var(--text-secondary)" }}>
+                        No inventory for this SKU.
+                      </p>
+                    ) : (
+                      <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                        <thead>
+                          <tr>
+                            <th style={{ textAlign: "left", padding: "0.4rem" }}>Warehouse</th>
+                            <th style={{ textAlign: "right", padding: "0.4rem" }}>On-hand</th>
+                            <th style={{ textAlign: "left", padding: "0.4rem" }}>Updated</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {invRows.map((r) => (
+                            <tr key={r.id} style={{ borderTop: "1px solid var(--border-default)" }}>
+                              <td style={{ padding: "0.4rem" }}>
+                                <Link to={`/locations/${r.location_id}`}>
+                                  {locName(r.location_id)}
+                                </Link>
+                              </td>
+                              <td
+                                style={{ textAlign: "right", padding: "0.4rem", fontWeight: 600 }}
+                              >
+                                {r.on_hand_qty}
+                              </td>
+                              <td style={{ padding: "0.4rem" }}>{formatDateOnly(r.updated_at)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                )}
+
+                {tab === "receipts" && (
+                  <div
+                    style={{
+                      background: "var(--bg-surface)",
+                      border: "1px solid var(--border-default)",
+                      borderRadius: 8,
+                      padding: "0.9rem",
+                      marginBottom: "1rem",
+                    }}
+                  >
+                    {recRows.length === 0 ? (
+                      <p style={{ margin: 0, color: "var(--text-secondary)" }}>
+                        No receipts for this SKU.
+                      </p>
+                    ) : (
+                      <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                        <thead>
+                          <tr>
+                            <th style={{ textAlign: "left", padding: "0.4rem" }}>Receipt</th>
+                            <th style={{ textAlign: "left", padding: "0.4rem" }}>Warehouse</th>
+                            <th style={{ textAlign: "right", padding: "0.4rem" }}>Qty</th>
+                            <th style={{ textAlign: "left", padding: "0.4rem" }}>ETA</th>
+                            <th style={{ textAlign: "left", padding: "0.4rem" }}>Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {recRows.map((r) => (
+                            <tr key={r.id} style={{ borderTop: "1px solid var(--border-default)" }}>
+                              <td style={{ padding: "0.4rem" }}>
+                                <Link
+                                  to={`/supply?tab=receipts&receipt=${encodeURIComponent(r.receipt_code)}`}
+                                >
+                                  {r.receipt_code}
+                                </Link>
+                              </td>
+                              <td style={{ padding: "0.4rem" }}>{locName(r.location_id)}</td>
+                              <td style={{ textAlign: "right", padding: "0.4rem" }}>
+                                {r.quantity}
+                              </td>
+                              <td style={{ padding: "0.4rem" }}>
+                                {formatDateOnly(r.expected_arrival_time)}
+                              </td>
+                              <td style={{ padding: "0.4rem" }}>{r.status}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                )}
+
+                {tab === "timeline" && (
+                  <SkuTimelinePanel
+                    skuId={skuQuery.data.id}
+                    skuLabel={`${skuQuery.data.name} (${skuQuery.data.sku_code})`}
+                    locationIds={[]}
+                  />
+                )}
+
+                {tab === "exceptions" && (
+                  <div
+                    style={{
+                      background: "var(--bg-surface)",
+                      border: "1px solid var(--border-default)",
+                      borderRadius: 8,
+                      padding: "0.9rem",
+                      marginBottom: "1rem",
+                    }}
+                  >
+                    {excRows.length === 0 ? (
+                      <p style={{ margin: 0, color: "var(--text-secondary)" }}>
+                        No open exceptions for this SKU.
+                      </p>
+                    ) : (
+                      <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                        <thead>
+                          <tr>
+                            <th style={{ textAlign: "left", padding: "0.4rem" }}>Order</th>
+                            <th style={{ textAlign: "left", padding: "0.4rem" }}>Type</th>
+                            <th style={{ textAlign: "left", padding: "0.4rem" }}>Severity</th>
+                            <th style={{ textAlign: "left", padding: "0.4rem" }}>Message</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {excRows.map((e) => (
+                            <tr key={e.id} style={{ borderTop: "1px solid var(--border-default)" }}>
+                              <td style={{ padding: "0.4rem" }}>
+                                <Link to={`/orders/${e.order_id}`}>
+                                  {e.order_number ?? `Order #${e.order_id}`}
+                                </Link>
+                              </td>
+                              <td style={{ padding: "0.4rem" }}>{e.type}</td>
+                              <td style={{ padding: "0.4rem" }}>{e.severity}</td>
+                              <td style={{ padding: "0.4rem" }}>{e.message}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                )}
               </div>
             ),
           } as const);

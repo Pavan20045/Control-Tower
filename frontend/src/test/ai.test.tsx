@@ -101,4 +101,49 @@ describe("AiReviewPage", () => {
     await waitFor(() => expect(screen.getByText(/Proposal #1 applied/i)).toBeInTheDocument());
     vi.unstubAllGlobals();
   });
+
+  it("stale preview response does not restore deselected action or enable Confirm", async () => {
+    let resolvePreview!: (res: Response) => void;
+    const twoActionProposal = {
+      ...sampleProposal,
+      actions: [
+        { ...sampleProposal.actions[0], receipt_code: "R-101", order_number: null },
+        { ...sampleProposal.actions[0], receipt_code: "R-102", order_number: null },
+      ],
+      selected_indices: [0, 1],
+    };
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      const method = input instanceof Request ? input.method : init?.method;
+      if (url.endsWith("/ai/proposals") && method === "POST") {
+        return new Response(JSON.stringify(twoActionProposal), { status: 200 });
+      }
+      if (url.includes("/preview")) {
+        return new Promise<Response>((resolve) => {
+          resolvePreview = resolve;
+        });
+      }
+      return new Response("[]", { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    renderWithProviders(<AiReviewPage />, { role: "planner" });
+
+    await user.type(screen.getByLabelText(/Planner Note/i), "Delay R-101 and R-102");
+    await user.click(screen.getByRole("button", { name: /Generate Proposal/i }));
+    await waitFor(() => expect(screen.getByText(/Proposal #1/i)).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: /^Preview$/i }));
+    const checkboxes = screen.getAllByRole("checkbox");
+    await user.click(checkboxes[0]);
+
+    resolvePreview(new Response(JSON.stringify(twoActionProposal), { status: 200 }));
+    await waitFor(() => {
+      expect(screen.getAllByRole("checkbox")[0]).not.toBeChecked();
+      expect(screen.getByRole("button", { name: /^Confirm$/i })).toBeDisabled();
+    });
+    vi.unstubAllGlobals();
+  });
 });

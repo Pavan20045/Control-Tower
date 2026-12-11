@@ -260,4 +260,99 @@ def attach_deterministic_summary_data(validated: Any, facts: dict[str, Any]) -> 
         }
         for e in facts["open_exceptions"]
     ]
+
+    from app.schemas.ai import StructuredRecommendation
+
+    recs: list[StructuredRecommendation] = []
+    exc_types = {e["type"] for e in facts["open_exceptions"]}
+    total_oh = sum(ln["on_hand_allocated_qty"] for ln in lines)
+    if total_oh > 0:
+        recs.append(
+            StructuredRecommendation(
+                title="Ship physically available inventory",
+                explanation=(
+                    f"{total_oh} units are physically allocated on-hand "
+                    "and eligible for immediate shipment."
+                ),
+                expected_benefit=(
+                    "Reduces open demand immediately without waiting for inbound supply."
+                ),
+                limitations="Remaining backordered or inbound quantities stay open.",
+                category="EXECUTABLE",
+                action_type="SPLIT_SHIPMENT",
+                params={
+                    "suggested_reason": f"AI-assisted partial shipment for {order['order_number']}"
+                },
+            )
+        )
+    for r in facts.get("relevant_receipts", []):
+        if r["status"] in ("PLANNED", "IN_TRANSIT"):
+            recs.append(
+                StructuredRecommendation(
+                    title=f"Expedite receipt {r['receipt_code']}",
+                    explanation=(
+                        f"Receipt {r['receipt_code']} ({r['quantity']} units of {r['sku_code']}) "
+                        f"is {r['status']} arriving {r['current_arrival_date']}."
+                    ),
+                    expected_benefit="Improves promised ship date if supplier can deliver earlier.",
+                    limitations="Requires confirmed earlier arrival date from supplier.",
+                    category="NEEDS_INFO",
+                    action_type="EXPEDITE_RECEIPT",
+                    params={
+                        "receipt_code": r["receipt_code"],
+                        "suggested_reason": (
+                            f"AI-assisted expedite of {r['receipt_code']} "
+                            f"for {order['order_number']}"
+                        ),
+                    },
+                    missing_fields=["new_expected_arrival_time"],
+                )
+            )
+        elif r["status"] == "CANCELED":
+            recs.append(
+                StructuredRecommendation(
+                    title=f"Expedite receipt {r['receipt_code']}",
+                    explanation=f"Receipt {r['receipt_code']} was canceled.",
+                    expected_benefit="None — canceled receipts cannot be expedited.",
+                    limitations="Receipt is in CANCELED status.",
+                    category="UNAVAILABLE",
+                    action_type="EXPEDITE_RECEIPT",
+                    unavailable_reason="Canceled receipts cannot be expedited.",
+                )
+            )
+    if "BACKORDER" in exc_types and facts.get("unallocated_on_hand_elsewhere"):
+        alt = facts["unallocated_on_hand_elsewhere"][0]
+        recs.append(
+            StructuredRecommendation(
+                title=f"Reassign fulfillment to {alt['location']}",
+                explanation=(
+                    f"{alt['unallocated_on_hand_qty']} unallocated units of "
+                    f"{alt['sku_code']} are available at {alt['location']}."
+                ),
+                expected_benefit="May reduce backordered quantity or improve promised date.",
+                limitations=(
+                    "Subject to single-location-per-line rule "
+                    "and backend strict-improvement check."
+                ),
+                category="EXECUTABLE",
+                action_type="REASSIGN_LOCATION",
+                params={
+                    "suggested_reason": (
+                        f"AI-assisted reassignment to {alt['location']} "
+                        f"for {order['order_number']}"
+                    )
+                },
+            )
+        )
+    for act in validated.next_best_actions:
+        recs.append(
+            StructuredRecommendation(
+                title=act.split(":", 1)[0].strip()[:80],
+                explanation=act,
+                expected_benefit="Advisory guidance for planner/customer coordination.",
+                limitations="Requires manual external action; no automatic system mutation.",
+                category="ADVISORY_ONLY",
+            )
+        )
+    validated.recommendations = recs
     return validated

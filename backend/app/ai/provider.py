@@ -29,17 +29,40 @@ class MockAIProvider:
         note = user_prompt.split("NOTE:\n", 1)[-1]
         actions: list[dict[str, Any]] = []
 
-        for m in re.finditer(r"([\w-]+)\s+slips?\s+by\s+(\d+)\s+days?", note, re.IGNORECASE):
+        if re.search(
+            r"\beither\b.*\bor\b|\bdo not know which\b|\bnot sure which\b",
+            note,
+            re.IGNORECASE,
+        ):
             actions.append(
                 {
                     "type": "DELAY_RECEIPT",
-                    "receipt_code": m.group(1),
-                    "days": int(m.group(2)),
-                    "confidence": 0.92,
-                    "explanation": f"Delay {m.group(1)} by {m.group(2)} days",
+                    "receipt_code": None,
+                    "days": None,
+                    "confidence": 0.4,
+                    "explanation": "Clarification needed: ambiguous receipt reference — specify which receipt code to update.",
                 }
             )
-        for m in re.finditer(r"expedite\s+([\w-]+)\s+by\s+(\d+)\s+days?", note, re.IGNORECASE):
+            return json.dumps({"actions": actions})
+
+        for m in re.finditer(
+            r"(?:([\w-]+)\s+slips?|delay\s+(?:receipt\s+)?([\w-]+))\s+by\s+(\d+)\s+days?",
+            note,
+            re.IGNORECASE,
+        ):
+            code = m.group(1) or m.group(2)
+            actions.append(
+                {
+                    "type": "DELAY_RECEIPT",
+                    "receipt_code": code,
+                    "days": int(m.group(3)),
+                    "confidence": 0.92,
+                    "explanation": f"Delay {code} by {m.group(3)} days",
+                }
+            )
+        for m in re.finditer(
+            r"expedite\s+(?:receipt\s+)?([\w-]+)\s+by\s+(\d+)\s+days?", note, re.IGNORECASE
+        ):
             actions.append(
                 {
                     "type": "EXPEDITE_RECEIPT",
@@ -73,6 +96,26 @@ class MockAIProvider:
                         "explanation": f"Split shipment for order {ord_num}",
                     }
                 )
+        if not actions and re.search(r"\bdelay\b", note, re.IGNORECASE):
+            actions.append(
+                {
+                    "type": "DELAY_RECEIPT",
+                    "receipt_code": None,
+                    "days": None,
+                    "confidence": 0.5,
+                    "explanation": "Clarification needed: specify the receipt code and number of days to delay.",
+                }
+            )
+        elif not actions and re.search(r"\bexpedite\b", note, re.IGNORECASE):
+            actions.append(
+                {
+                    "type": "EXPEDITE_RECEIPT",
+                    "receipt_code": None,
+                    "days": None,
+                    "confidence": 0.5,
+                    "explanation": "Clarification needed: specify the receipt code and number of days to expedite.",
+                }
+            )
         return json.dumps({"actions": actions})
 
     def _summarize_exception(self, user_prompt: str) -> str:

@@ -47,11 +47,12 @@ describe("OrdersListPage", () => {
       </Provider>,
     );
 
-    expect(screen.queryByRole("button", { name: "+ New Order" })).not.toBeInTheDocument();
-    const prioritySelect = screen.getByLabelText("Priority") as HTMLSelectElement;
-    expect(prioritySelect.value).toBe("HIGH");
+    expect(screen.queryByRole("button", { name: "+ Create Order" })).not.toBeInTheDocument();
+    const priorityBtn = screen.getByLabelText("Priority");
+    expect(priorityBtn).toHaveTextContent("High");
 
-    await userEvent.selectOptions(prioritySelect, "MED");
-    expect(prioritySelect.value).toBe("MED");
+    await userEvent.click(priorityBtn);
+    await userEvent.click(screen.getByRole("option", { name: "Medium" }));
+    expect(priorityBtn).toHaveTextContent("Medium");
   });
 });

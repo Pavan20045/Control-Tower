@@ -1,11 +1,12 @@
 import { useRef, useState } from "react";
 import { useSelector } from "react-redux";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { DataTable, type Column } from "../components/DataTable";
 import { Dialog } from "../components/Dialog";
 import { FormField } from "../components/FormField";
 import { StatusText } from "../components/StatusText";
 import { ViewState } from "../components/ViewState";
+import { useGetSkusQuery } from "../features/catalog/catalogApi";
 import { selectIsPlanner } from "../features/auth/authSlice";
 import { OverrideDateDialog, ReassignDialog } from "../features/orders/LineActionsDialogs";
 import { AddOrderLineDialog, EditOrderLineDialog } from "../features/orders/OrderLineDialogs";
@@ -30,6 +31,11 @@ export function OrderDetailPage() {
   const orderId = Number(id);
   const isPlanner = useSelector(selectIsPlanner);
   const { data: order, isLoading, isError, error, refetch } = useGetOrderQuery(orderId);
+  const { data: skus = [] } = useGetSkusQuery();
+  const skuLabel = (id: number) => {
+    const s = skus.find((x) => x.id === id);
+    return s ? `${s.name} (${s.sku_code})` : `SKU #${id}`;
+  };
 
   const [confirmOrder, { isLoading: confirming }] = useConfirmOrderMutation();
   const [releaseOrder, { isLoading: releasing }] = useReleaseOrderMutation();
@@ -73,7 +79,7 @@ export function OrderDetailPage() {
   };
 
   const columns: Column<OrderLineDetail>[] = [
-    { key: "sku", header: "SKU", render: (l) => `#${l.sku_id}` },
+    { key: "sku", header: "Product", render: (l) => skuLabel(l.sku_id) },
     { key: "req", header: "Requested", align: "end", render: (l) => formatNumber(l.requested_qty) },
     {
       key: "alloc",
@@ -165,82 +171,184 @@ export function OrderDetailPage() {
       )
     : [];
 
+  const totalRequested = order.lines.reduce((s, l) => s + l.requested_qty, 0);
+  const totalShipped = order.lines.reduce((s, l) => s + l.shipped_qty, 0);
+  const totalAllocated = order.lines.reduce((s, l) => s + (l.plan?.allocated_qty ?? 0), 0);
+  const totalBackordered = order.lines.reduce((s, l) => s + (l.plan?.backordered_qty ?? 0), 0);
+  const shippedPct =
+    totalRequested > 0 ? Math.round((totalShipped / totalRequested) * 1000) / 10 : 0;
+  const allocPct = totalRequested > 0 ? (totalAllocated / totalRequested) * 100 : 0;
+  const boPct = totalRequested > 0 ? (totalBackordered / totalRequested) * 100 : 0;
+  const promisedDate = order.lines.find((l) => l.effective_promise)?.effective_promise ?? null;
+
   return (
     <div className={styles.page}>
+      <Link to="/orders" className={styles.backLink}>
+        ← Orders / {order.order_number}
+      </Link>
       <div className={styles.headerCard}>
-        <div>
-          <h1 className={styles.title}>{order.order_number}</h1>
-          <p className={styles.sub}>
-            {order.customer_name} · <StatusText value={order.priority} /> ·{" "}
-            <StatusText value={order.status} /> · Risk: {formatNumber(order.order_risk)}
-          </p>
-          {showShipDialog && (
-            <SplitShipmentDialog
-              open={showShipDialog}
-              orderId={order.id}
-              onClose={() => setShowShipDialog(false)}
-            />
-          )}
-        </div>
-        <div className={styles.rowBtns}>
-          {allowed.includes("confirm") && (
-            <button
-              type="button"
-              disabled={confirming}
-              onClick={() =>
-                runAction(() =>
-                  confirmOrder({
-                    id: order.id,
-                    version: order.version,
-                    idempotencyKey: getKey(),
-                  }).unwrap(),
-                )
-              }
-            >
-              {confirming ? "Confirming..." : "Confirm"}
-            </button>
-          )}
-          {allowed.includes("release") && (
-            <button
-              type="button"
-              disabled={releasing}
-              onClick={() =>
-                runAction(() =>
-                  releaseOrder({
-                    id: order.id,
-                    version: order.version,
-                    idempotencyKey: getKey(),
-                  }).unwrap(),
-                )
-              }
-            >
-              {releasing ? "Releasing..." : "Release"}
-            </button>
-          )}
-          {(allowed.includes("ship") || allowed.includes("split")) && (
-            <button type="button" onClick={() => setShowShipDialog(true)}>
-              {allowed.includes("ship") ? "Ship" : "Split Shipment"}
-            </button>
-          )}
-          {isPlanner &&
-            ["DRAFT", "CONFIRMED", "FULFILLING", "PARTIALLY_SHIPPED"].includes(order.status) && (
-              <button type="button" onClick={() => setAddLineOpen(true)}>
-                Add Line
-              </button>
+        <div className={styles.headerTop}>
+          <div>
+            <h1 className={styles.title}>{order.order_number}</h1>
+            <p className={styles.sub}>
+              {order.customer_name} · <StatusText value={order.priority} /> ·{" "}
+              <StatusText value={order.status} /> · Risk: {formatNumber(order.order_risk)}
+            </p>
+            {showShipDialog && (
+              <SplitShipmentDialog
+                open={showShipDialog}
+                orderId={order.id}
+                onClose={() => setShowShipDialog(false)}
+              />
             )}
-          {allowed.includes("cancel") && (
-            <button type="button" onClick={() => setCancelOpen(true)}>
-              Cancel Order
-            </button>
-          )}
-          {showShipDialog && (
-            <SplitShipmentDialog
-              open={showShipDialog}
-              orderId={order.id}
-              onClose={() => setShowShipDialog(false)}
+          </div>
+        </div>
+        <div className={styles.headerDates}>
+          <div>
+            <div className={styles.dateLabel}>Requested ship date</div>
+            <div className={styles.dateVal}>{formatDateOnly(order.requested_ship_date)}</div>
+          </div>
+          <div>
+            <div className={styles.dateLabel}>Promised ship date</div>
+            <div className={styles.dateVal}>{formatDateOnly(promisedDate)}</div>
+          </div>
+        </div>
+      </div>
+
+      <div className={styles.kpiGrid}>
+        <div className={styles.kpiCard}>
+          <div className={styles.kpiVal}>{formatNumber(totalRequested)}</div>
+          <div className={styles.kpiLabel}>Requested</div>
+        </div>
+        <div className={styles.kpiCard}>
+          <div className={styles.kpiVal} style={{ color: "var(--color-success)" }}>
+            {formatNumber(totalShipped)}
+          </div>
+          <div className={styles.kpiLabel}>Shipped</div>
+        </div>
+        <div className={styles.kpiCard}>
+          <div className={styles.kpiVal} style={{ color: "var(--accent-primary)" }}>
+            {formatNumber(totalAllocated)}
+          </div>
+          <div className={styles.kpiLabel}>Allocated</div>
+        </div>
+        <div className={styles.kpiCard}>
+          <div className={styles.kpiVal} style={{ color: "var(--color-danger)" }}>
+            {formatNumber(totalBackordered)}
+          </div>
+          <div className={styles.kpiLabel}>Backordered</div>
+        </div>
+      </div>
+
+      <div className={styles.progressCard}>
+        <div className={styles.progressHeader}>
+          <span>Fulfillment progress</span>
+          <span>{shippedPct}% shipped</span>
+        </div>
+        <div className={styles.progressTrack}>
+          {totalShipped > 0 && (
+            <div
+              className={styles.progressShipped}
+              style={{ width: `${(totalShipped / Math.max(totalRequested, 1)) * 100}%` }}
             />
           )}
+          {totalAllocated > 0 && (
+            <div className={styles.progressAlloc} style={{ width: `${allocPct}%` }} />
+          )}
+          {totalBackordered > 0 && (
+            <div className={styles.progressBackorder} style={{ width: `${boPct}%` }} />
+          )}
         </div>
+        <div className={styles.progressLegend}>
+          <span>{formatNumber(totalShipped)} shipped</span>
+          <span>{formatNumber(totalAllocated)} allocated</span>
+          <span>{formatNumber(totalBackordered)} backordered</span>
+        </div>
+      </div>
+
+      {order.order_risk > 0 && (
+        <div className={styles.riskBanner}>
+          <div>
+            <div className={styles.riskTitle}>Fulfillment at risk</div>
+            <div>
+              {totalBackordered > 0
+                ? `${formatNumber(totalBackordered)} units remain backordered.`
+                : "Active fulfillment exception detected on this order."}
+            </div>
+          </div>
+        </div>
+      )}
+      <div className={styles.rowBtns}>
+        {allowed.includes("confirm") && (
+          <button
+            type="button"
+            disabled={confirming}
+            onClick={() =>
+              runAction(() =>
+                confirmOrder({
+                  id: order.id,
+                  version: order.version,
+                  idempotencyKey: getKey(),
+                }).unwrap(),
+              )
+            }
+          >
+            {confirming ? "Confirming..." : "Confirm"}
+          </button>
+        )}
+        {allowed.includes("release") && (
+          <button
+            type="button"
+            disabled={releasing}
+            onClick={() =>
+              runAction(() =>
+                releaseOrder({
+                  id: order.id,
+                  version: order.version,
+                  idempotencyKey: getKey(),
+                }).unwrap(),
+              )
+            }
+          >
+            {releasing ? "Releasing..." : "Release"}
+          </button>
+        )}
+        {(allowed.includes("ship") || allowed.includes("split")) &&
+          (() => {
+            const shippable = order.lines.reduce(
+              (sum, ln) =>
+                sum +
+                ln.allocations
+                  .filter((a) => a.source_type === "ON_HAND")
+                  .reduce((s, a) => s + a.qty, 0),
+              0,
+            );
+            return (
+              <button
+                type="button"
+                disabled={shippable <= 0}
+                title={
+                  shippable <= 0
+                    ? "No physically allocated on-hand inventory eligible for immediate shipment"
+                    : undefined
+                }
+                onClick={() => setShowShipDialog(true)}
+              >
+                {allowed.includes("ship") ? "Ship" : "Split Shipment"}
+              </button>
+            );
+          })()}
+        {isPlanner &&
+          ["DRAFT", "CONFIRMED", "FULFILLING", "PARTIALLY_SHIPPED"].includes(order.status) && (
+            <button type="button" onClick={() => setAddLineOpen(true)}>
+              Add Line
+            </button>
+          )}
+        {allowed.includes("cancel") && (
+          <button type="button" onClick={() => setCancelOpen(true)}>
+            Cancel Order
+          </button>
+        )}
         {showShipDialog && (
           <SplitShipmentDialog
             open={showShipDialog}
@@ -249,6 +357,13 @@ export function OrderDetailPage() {
           />
         )}
       </div>
+      {showShipDialog && (
+        <SplitShipmentDialog
+          open={showShipDialog}
+          orderId={order.id}
+          onClose={() => setShowShipDialog(false)}
+        />
+      )}
 
       {actionError && (
         <p className={styles.errorBanner} role="alert">
@@ -265,7 +380,11 @@ export function OrderDetailPage() {
 
       {activeTimeline && (
         <div ref={timelineRef}>
-          <SkuTimelinePanel skuId={activeTimeline.sku_id} locationIds={tlLocs} />
+          <SkuTimelinePanel
+            skuId={activeTimeline.sku_id}
+            skuLabel={skuLabel(activeTimeline.sku_id)}
+            locationIds={tlLocs}
+          />
         </div>
       )}
 
@@ -331,6 +450,7 @@ export function OrderDetailPage() {
         <SplitShipmentDialog
           open={showShipDialog}
           orderId={order.id}
+          mode={allowed.includes("ship") ? "ship" : "split"}
           onClose={() => setShowShipDialog(false)}
         />
       )}

@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { DataTable, type Column } from "../components/DataTable";
 import { FilterBar } from "../components/FilterBar";
 import { FormField } from "../components/FormField";
+import { Select } from "../components/Select";
 import { StatusText } from "../components/StatusText";
 import { ViewState } from "../components/ViewState";
 import { selectIsPlanner } from "../features/auth/authSlice";
@@ -19,7 +20,11 @@ const COLUMNS: Column<OrderListItem>[] = [
   {
     key: "order_number",
     header: "Order #",
-    render: (o) => <Link to={`/orders/${o.id}`}>{o.order_number}</Link>,
+    render: (o) => (
+      <Link to={`/orders/${o.id}`} className={styles.orderLink}>
+        {o.order_number}
+      </Link>
+    ),
   },
   { key: "customer", header: "Customer", render: (o) => o.customer_name },
   { key: "priority", header: "Priority", render: (o) => <StatusText value={o.priority} /> },
@@ -30,7 +35,24 @@ const COLUMNS: Column<OrderListItem>[] = [
     render: (o) => formatDateOnly(o.requested_ship_date),
   },
   { key: "promised", header: "Promised", render: (o) => formatDateOnly(o.promised_date) },
-  { key: "risk", header: "Risk", align: "end", render: (o) => formatNumber(o.risk_score) },
+  {
+    key: "risk",
+    header: "Risk",
+    align: "end",
+    render: (o) => (
+      <span
+        className={`${styles.riskBadge} ${
+          o.risk_score >= 70
+            ? styles.riskHigh
+            : o.risk_score >= 30
+              ? styles.riskMed
+              : styles.riskLow
+        }`}
+      >
+        {formatNumber(o.risk_score)}
+      </span>
+    ),
+  },
   {
     key: "exceptions",
     header: "Exceptions",
@@ -47,18 +69,25 @@ export function OrdersListPage() {
   const q = useDebounce(qRaw, 300);
   const page = Number(sp.get("page") ?? "1");
 
-  const { data, isLoading, isError, error, refetch } = useGetOrdersQuery({
-    q: q || undefined,
-    status: sp.get("status") ?? undefined,
-    priority: sp.get("priority") ?? undefined,
-    exception_type: sp.get("exception_type") ?? undefined,
-    date_field: sp.get("date_field") ?? "created",
-    date_from: sp.get("date_from") ?? undefined,
-    date_to: sp.get("date_to") ?? undefined,
-    sort: sp.get("sort") ?? "newest",
-    page,
-    page_size: 20,
-  });
+  const dateFrom = sp.get("date_from") ?? undefined;
+  const dateTo = sp.get("date_to") ?? undefined;
+  const dateRangeInvalid = Boolean(dateFrom && dateTo && dateFrom > dateTo);
+
+  const { data, isLoading, isError, error, refetch } = useGetOrdersQuery(
+    {
+      q: q || undefined,
+      status: sp.get("status") ?? undefined,
+      priority: sp.get("priority") ?? undefined,
+      exception_type: sp.get("exception_type") ?? undefined,
+      date_field: sp.get("date_field") ?? "created",
+      date_from: dateRangeInvalid ? undefined : dateFrom,
+      date_to: dateRangeInvalid ? undefined : dateTo,
+      sort: sp.get("sort") ?? "newest",
+      page,
+      page_size: 20,
+    },
+    { skip: dateRangeInvalid },
+  );
 
   const setParam = (key: string, val: string) => {
     const next = new URLSearchParams(sp);
@@ -68,15 +97,50 @@ export function OrdersListPage() {
     setSp(next);
   };
 
+  const allOrdersQuery = useGetOrdersQuery({ page: 1, page_size: 100 });
+  const allItems = allOrdersQuery.data?.items ?? [];
+  const totalOrders = allOrdersQuery.data?.total ?? 0;
+  const activeOrders = allItems.filter(
+    (o) =>
+      o.status === "CONFIRMED" || o.status === "FULFILLING" || o.status === "PARTIALLY_SHIPPED",
+  ).length;
+  const draftOrders = allItems.filter((o) => o.status === "DRAFT").length;
+  const shippedOrders = allItems.filter((o) => o.status === "SHIPPED").length;
+
   return (
-    <div>
-      <div className={styles.topRow}>
-        <h1 className={styles.title}>Orders</h1>
+    <div className={styles.page}>
+      <div className={styles.hero}>
+        <div>
+          <div className={styles.eyebrow}>FULFILLMENT MANAGEMENT</div>
+          <h1 className={styles.title}>Orders</h1>
+          <p className={styles.subtitle}>
+            Manage customer demand, fulfillment commitments and shipment progress.
+          </p>
+        </div>
         {isPlanner && (
           <button type="button" className={styles.newBtn} onClick={() => setCreateOpen(true)}>
-            + New Order
+            + Create Order
           </button>
         )}
+      </div>
+
+      <div className={styles.kpiGrid}>
+        <div className={styles.kpiCard}>
+          <div className={styles.kpiLabel}>Total orders</div>
+          <div className={styles.kpiVal}>{formatNumber(totalOrders)}</div>
+        </div>
+        <div className={styles.kpiCard}>
+          <div className={styles.kpiLabel}>Active orders</div>
+          <div className={styles.kpiVal}>{formatNumber(activeOrders)}</div>
+        </div>
+        <div className={styles.kpiCard}>
+          <div className={styles.kpiLabel}>Draft orders</div>
+          <div className={styles.kpiVal}>{formatNumber(draftOrders)}</div>
+        </div>
+        <div className={styles.kpiCard}>
+          <div className={styles.kpiLabel}>Shipped orders</div>
+          <div className={styles.kpiVal}>{formatNumber(shippedOrders)}</div>
+        </div>
       </div>
 
       <FilterBar>
@@ -89,57 +153,60 @@ export function OrdersListPage() {
           />
         </FormField>
         <FormField id="f-status" label="Status">
-          <select
+          <Select
             id="f-status"
             value={sp.get("status") ?? ""}
-            onChange={(e) => setParam("status", e.target.value)}
-          >
-            <option value="">All</option>
-            {["DRAFT", "CONFIRMED", "FULFILLING", "PARTIALLY_SHIPPED", "SHIPPED", "CANCELED"].map(
-              (s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ),
-            )}
-          </select>
+            onChange={(val) => setParam("status", val)}
+            options={[
+              { value: "", label: "All" },
+              { value: "DRAFT", label: "Draft" },
+              { value: "CONFIRMED", label: "Confirmed" },
+              { value: "FULFILLING", label: "Fulfilling" },
+              { value: "PARTIALLY_SHIPPED", label: "Partially Shipped" },
+              { value: "SHIPPED", label: "Shipped" },
+              { value: "CANCELED", label: "Canceled" },
+            ]}
+          />
         </FormField>
         <FormField id="f-priority" label="Priority">
-          <select
+          <Select
             id="f-priority"
             value={sp.get("priority") ?? ""}
-            onChange={(e) => setParam("priority", e.target.value)}
-          >
-            <option value="">All</option>
-            <option value="HIGH">HIGH</option>
-            <option value="MED">MED</option>
-            <option value="LOW">LOW</option>
-          </select>
+            onChange={(val) => setParam("priority", val)}
+            options={[
+              { value: "", label: "All" },
+              { value: "HIGH", label: "High" },
+              { value: "MED", label: "Medium" },
+              { value: "LOW", label: "Low" },
+            ]}
+          />
         </FormField>
         <FormField id="f-exc" label="Exception Type">
-          <select
+          <Select
             id="f-exc"
             value={sp.get("exception_type") ?? ""}
-            onChange={(e) => setParam("exception_type", e.target.value)}
-          >
-            <option value="">All</option>
-            <option value="BACKORDER">Backorder</option>
-            <option value="LATE_PROMISE">Late Promise</option>
-            <option value="DELAYED_RECEIPT">Delayed Receipt</option>
-            <option value="CANCELED_RECEIPT">Canceled Receipt</option>
-            <option value="HIGH_PRIORITY_SHORTAGE">High Priority Shortage</option>
-          </select>
+            onChange={(val) => setParam("exception_type", val)}
+            options={[
+              { value: "", label: "All" },
+              { value: "BACKORDER", label: "Backorder" },
+              { value: "LATE_PROMISE", label: "Late Promise" },
+              { value: "DELAYED_RECEIPT", label: "Delayed Receipt" },
+              { value: "CANCELED_RECEIPT", label: "Canceled Receipt" },
+              { value: "HIGH_PRIORITY_SHORTAGE", label: "High Priority Shortage" },
+            ]}
+          />
         </FormField>
         <FormField id="f-date-field" label="Date Field">
-          <select
+          <Select
             id="f-date-field"
             value={sp.get("date_field") ?? "created"}
-            onChange={(e) => setParam("date_field", e.target.value)}
-          >
-            <option value="created">Created Date</option>
-            <option value="requested">Requested Ship Date</option>
-            <option value="promised">Promised Ship Date</option>
-          </select>
+            onChange={(val) => setParam("date_field", val)}
+            options={[
+              { value: "created", label: "Created Date" },
+              { value: "requested", label: "Requested Ship Date" },
+              { value: "promised", label: "Promised Ship Date" },
+            ]}
+          />
         </FormField>
         <FormField id="f-date-from" label="From Date">
           <input
@@ -158,22 +225,28 @@ export function OrdersListPage() {
           />
         </FormField>
         <FormField id="f-sort" label="Sort">
-          <select
+          <Select
             id="f-sort"
             value={sp.get("sort") ?? "newest"}
-            onChange={(e) => setParam("sort", e.target.value)}
-          >
-            <option value="newest">Newest</option>
-            <option value="oldest">Oldest</option>
-            <option value="promised_date">Earliest Promised</option>
-            <option value="risk">Highest Risk</option>
-          </select>
+            onChange={(val) => setParam("sort", val)}
+            options={[
+              { value: "newest", label: "Newest" },
+              { value: "oldest", label: "Oldest" },
+              { value: "promised_date", label: "Earliest Promised" },
+              { value: "risk", label: "Highest Risk" },
+            ]}
+          />
         </FormField>
         <button type="button" onClick={() => setSp(new URLSearchParams())}>
           Clear Filters
         </button>
       </FilterBar>
 
+      {dateRangeInvalid && (
+        <p role="alert" style={{ color: "var(--color-danger, #dc2626)", margin: "0 0 0.75rem" }}>
+          From Date cannot exceed To Date.
+        </p>
+      )}
       {isLoading && <ViewState state={{ status: "loading", label: "Loading orders..." }} />}
       {isError && (
         <ViewState

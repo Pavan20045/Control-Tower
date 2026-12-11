@@ -25,9 +25,13 @@ ACTION_LABELS: dict[str, str] = {
     "RECEIPT_RECEIVE": "Receipt Received",
     "RECEIPT_CANCEL": "Receipt Canceled",
     "EXPEDITE_RECEIPT": "Receipt Expedited",
+    "ACTION_EXPEDITE_RECEIPT": "Receipt Expedited",
     "REASSIGN_LOCATION": "Fulfillment Location Reassigned",
+    "ACTION_REASSIGN_LOCATION": "Fulfillment Location Reassigned",
     "OVERRIDE_PROMISED_DATE": "Promised Date Overridden",
+    "ACTION_OVERRIDE_PROMISED_DATE": "Promised Date Overridden",
     "SPLIT_SHIPMENT": "Partial Shipment Recorded",
+    "ACTION_SPLIT_SHIPMENT": "Partial Shipment Recorded",
     "AI_PROPOSAL_CONFIRM": "AI Proposal Approved and Applied",
     "AI_PROPOSAL_REJECT": "AI Proposal Rejected",
     "SKU_CREATE": "SKU Created",
@@ -79,7 +83,7 @@ def enrich_audit_logs(db: Session, rows: list[AuditLog]) -> list[dict[str, Any]]
             link = f"/orders/{r.entity_id}"
         elif r.entity_type == "receipt" and r.entity_id in receipts:
             label = receipts[r.entity_id].receipt_code
-            link = "/supply"
+            link = f"/supply?tab=receipts&receipt={label}"
         elif r.entity_type == "sku" and r.entity_id in skus:
             s = skus[r.entity_id]
             label = f"{s.sku_code} — {s.name}"
@@ -92,6 +96,9 @@ def enrich_audit_logs(db: Session, rows: list[AuditLog]) -> list[dict[str, Any]]
             ln = lines[r.entity_id]
             label = f"Order #{ln.order_id} / SKU #{ln.sku_id}"
             link = f"/orders/{ln.order_id}"
+        elif r.entity_type == "ai_proposal":
+            label = f"AI Proposal #{r.entity_id}"
+            link = "/ai"
 
         act_label = ACTION_LABELS.get(r.action, r.action.replace("_", " ").title())
         summary = f"{act_label}: {label}."

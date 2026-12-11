@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
-import { AppHeader } from "./components/AppHeader";
+import { AppShell } from "./components/AppShell";
 
 const OrdersListPage = lazy(() =>
   import("./pages/OrdersListPage").then((m) => ({ default: m.OrdersListPage })),
@@ -30,28 +30,29 @@ const LocationDetailPage = lazy(() =>
 const AuditLogPage = lazy(() =>
   import("./pages/AuditLogPage").then((m) => ({ default: m.AuditLogPage })),
 );
+const DashboardPage = lazy(() =>
+  import("./pages/DashboardPage").then((m) => ({ default: m.DashboardPage })),
+);
 
 export function App() {
   return (
-    <div>
-      <AppHeader />
-      <main style={{ maxWidth: 1200, margin: "0 auto", padding: "1.25rem" }}>
-        <Suspense fallback={<p>Loading page...</p>}>
-          <Routes>
-            <Route path="/" element={<Navigate to="/orders" replace />} />
-            <Route path="/orders" element={<OrdersListPage />} />
-            <Route path="/orders/:id" element={<OrderDetailPage />} />
-            <Route path="/supply" element={<SupplyPage />} />
-            <Route path="/exceptions" element={<ExceptionsPage />} />
-            <Route path="/ai" element={<AiReviewPage />} />
-            <Route path="/skus" element={<SkusPage />} />
-            <Route path="/skus/:id" element={<SkuDetailPage />} />
-            <Route path="/locations" element={<LocationsPage />} />
-            <Route path="/locations/:id" element={<LocationDetailPage />} />
-            <Route path="/audit" element={<AuditLogPage />} />
-          </Routes>
-        </Suspense>
-      </main>
-    </div>
+    <AppShell>
+      <Suspense fallback={<p>Loading page...</p>}>
+        <Routes>
+          <Route path="/" element={<Navigate to="/orders" replace />} />
+          <Route path="/orders" element={<OrdersListPage />} />
+          <Route path="/orders/:id" element={<OrderDetailPage />} />
+          <Route path="/supply" element={<SupplyPage />} />
+          <Route path="/exceptions" element={<ExceptionsPage />} />
+          <Route path="/ai" element={<AiReviewPage />} />
+          <Route path="/skus" element={<SkusPage />} />
+          <Route path="/skus/:id" element={<SkuDetailPage />} />
+          <Route path="/locations" element={<LocationsPage />} />
+          <Route path="/locations/:id" element={<LocationDetailPage />} />
+          <Route path="/audit" element={<AuditLogPage />} />
+          <Route path="/dashboard" element={<DashboardPage />} />
+        </Routes>
+      </Suspense>
+    </AppShell>
   );
 }

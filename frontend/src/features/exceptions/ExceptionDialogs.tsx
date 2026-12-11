@@ -4,9 +4,13 @@ import { FormField } from "../../components/FormField";
 import { ViewState } from "../../components/ViewState";
 import { ExceptionSummaryContent } from "./ExceptionSummaryContent";
 import { useIdempotentKey } from "../../hooks/useIdempotentMutation";
-import type { ExceptionSummary } from "../../types/api";
+import type { ExceptionSummary, StructuredRecommendation } from "../../types/api";
 import { parseApiError } from "../../utils/errors";
-import { useGetOrderQuery, useSplitShipmentMutation } from "../orders/ordersApi";
+import {
+  useGetOrderQuery,
+  useShipOrderMutation,
+  useSplitShipmentMutation,
+} from "../orders/ordersApi";
 import styles from "../orders/OrderForms.module.css";
 import { useGetReceiptsQuery } from "../supply/supplyApi";
 import { useExpediteReceiptMutation } from "./exceptionsApi";
@@ -125,15 +129,19 @@ export function ExpediteReceiptDialog({
 export function SplitShipmentDialog({
   open,
   orderId,
+  mode = "split",
   onClose,
 }: {
   open: boolean;
   orderId: number;
+  mode?: "ship" | "split";
   onClose: () => void;
 }) {
   const orderQuery = useGetOrderQuery(orderId, { skip: !open, refetchOnMountOrArgChange: true });
   const order = orderQuery.data;
-  const [split, { isLoading }] = useSplitShipmentMutation();
+  const [split, { isLoading: isSplitting }] = useSplitShipmentMutation();
+  const [shipOrder, { isLoading: isShipping }] = useShipOrderMutation();
+  const isLoading = isSplitting || isShipping;
   const { getKey, renewKey } = useIdempotentKey();
   const [reason, setReason] = useState("");
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -148,17 +156,25 @@ export function SplitShipmentDialog({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrMsg(null);
-    if (!order || !reason.trim()) {
+    if (!order || (mode === "split" && !reason.trim())) {
       setErrMsg("Enter a reason.");
       return;
     }
     try {
-      await split({
-        order_id: order.id,
-        order_version: order.version,
-        reason: reason.trim(),
-        idempotencyKey: getKey(),
-      }).unwrap();
+      if (mode === "ship") {
+        await shipOrder({
+          id: order.id,
+          version: order.version,
+          idempotencyKey: getKey(),
+        }).unwrap();
+      } else {
+        await split({
+          order_id: order.id,
+          order_version: order.version,
+          reason: reason.trim(),
+          idempotencyKey: getKey(),
+        }).unwrap();
+      }
       renewKey();
       onClose();
     } catch (err) {
@@ -175,7 +191,7 @@ export function SplitShipmentDialog({
   };
 
   return (
-    <Dialog open={open} title="Split Shipment" onClose={onClose}>
+    <Dialog open={open} title={mode === "ship" ? "Ship Order" : "Split Shipment"} onClose={onClose}>
       <form onSubmit={handleSubmit} className={styles.form}>
         {order && (
           <div style={{ fontSize: "0.85rem" }}>
@@ -263,6 +279,8 @@ export function ExplainExceptionDialog({
   summary,
   isLoading,
   error,
+  isPlanner = false,
+  onSelectAction,
   onRetry,
   onClose,
 }: {
@@ -270,6 +288,8 @@ export function ExplainExceptionDialog({
   summary: ExceptionSummary | null;
   isLoading: boolean;
   error: string | null;
+  isPlanner?: boolean;
+  onSelectAction?: (rec: StructuredRecommendation) => void;
   onRetry?: () => void;
   onClose: () => void;
 }) {
@@ -288,7 +308,13 @@ export function ExplainExceptionDialog({
           )}
         </div>
       )}
-      {summary && <ExceptionSummaryContent summary={summary} />}
+      {summary && (
+        <ExceptionSummaryContent
+          summary={summary}
+          isPlanner={isPlanner}
+          onSelectAction={onSelectAction}
+        />
+      )}
     </Dialog>
   );
 }

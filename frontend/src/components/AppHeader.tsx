@@ -12,6 +12,9 @@ export function AppHeader() {
     <header className={styles.header}>
       <div className={styles.brand}>Control Tower</div>
       <nav className={styles.nav} aria-label="Main navigation">
+        <NavLink to="/dashboard" className={styles.link}>
+          Dashboard
+        </NavLink>
         <NavLink to="/orders" className={styles.link}>
           Orders
         </NavLink>

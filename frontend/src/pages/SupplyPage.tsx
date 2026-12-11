@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { InventoryTab } from "../features/supply/InventoryTab";
 import { ReceiptsTab } from "../features/supply/ReceiptsTab";
 import styles from "./SupplyPage.module.css";
@@ -6,7 +6,14 @@ import styles from "./SupplyPage.module.css";
 type SupplyTab = "inventory" | "receipts";
 
 export function SupplyPage() {
-  const [tab, setTab] = useState<SupplyTab>("inventory");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const tab: SupplyTab = tabParam === "receipts" ? "receipts" : "inventory";
+  const setTab = (next: SupplyTab) => {
+    const sp = new URLSearchParams(searchParams);
+    sp.set("tab", next);
+    setSearchParams(sp);
+  };
 
   return (
     <div>

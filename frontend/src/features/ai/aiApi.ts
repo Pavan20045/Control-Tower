@@ -27,11 +27,15 @@ export const aiApi = baseApi.injectEndpoints({
         body: { action_indices },
       }),
     }),
-    confirmProposal: builder.mutation<AiProposal, { id: number; idempotencyKey: string }>({
-      query: ({ id, idempotencyKey }) => ({
+    confirmProposal: builder.mutation<
+      AiProposal,
+      { id: number; action_indices: number[]; preview_hash: string; idempotencyKey: string }
+    >({
+      query: ({ id, action_indices, preview_hash, idempotencyKey }) => ({
         url: `/ai/proposals/${id}/confirm`,
         method: "POST",
         headers: { "Idempotency-Key": idempotencyKey },
+        body: { action_indices, preview_hash },
       }),
       invalidatesTags: [
         "orders",

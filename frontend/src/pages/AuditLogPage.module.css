@@ -111,33 +111,33 @@
 }
 
 .badgePlanner {
-  background: #dbeafe;
-  color: #1e40af;
+  background: rgba(59, 130, 246, 0.16);
+  color: var(--accent-primary);
 }
 
 .badgeSystem {
-  background: #f1f5f9;
-  color: #475569;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
 }
 
 .badgeOrder {
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: rgba(59, 130, 246, 0.16);
+  color: var(--accent-primary);
 }
 
 .badgeReceipt {
-  background: #fef3c7;
-  color: #b45309;
+  background: rgba(245, 158, 11, 0.16);
+  color: var(--color-warning);
 }
 
 .badgeInventory {
-  background: #dcfce7;
-  color: #15803d;
+  background: rgba(16, 185, 129, 0.16);
+  color: var(--color-success);
 }
 
 .badgeAi {
-  background: #ede9fe;
-  color: #6d28d9;
+  background: rgba(139, 92, 246, 0.16);
+  color: var(--ai-violet);
 }
 
 .reasonCell {
@@ -192,17 +192,19 @@
 }
 
 .prevCell {
-  background: #f8fafc;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
 }
 
 .nextCell {
-  background: #eff6ff;
+  background: rgba(134, 93, 54, 0.18);
+  color: var(--text-primary);
   font-weight: 600;
 }
 
 .nextCellAdverse {
-  background: #fef2f2;
-  color: #dc2626;
+  background: rgba(244, 63, 94, 0.16);
+  color: var(--color-danger);
   font-weight: 600;
 }
 
@@ -210,4 +212,70 @@
   display: flex;
   align-items: center;
   gap: 0.75rem;
+}
+
+.techAccordion {
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  background: var(--bg-surface);
+  padding: 0.5rem 0.75rem;
+}
+
+.techSummary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.techGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.65rem;
+}
+
+.techCard {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  padding: 0.65rem 0.75rem;
+}
+
+.techPre {
+  margin: 0.4rem 0 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--text-primary);
+  overflow-x: auto;
+  max-height: 240px;
+}
+
+.techKvList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+}
+
+.techKvRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.25rem 0.4rem;
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  font-size: 0.8rem;
+}
+
+.techKvKey {
+  color: var(--text-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.techKvVal {
+  color: var(--text-primary);
+  font-weight: 500;
+  word-break: break-word;
 }

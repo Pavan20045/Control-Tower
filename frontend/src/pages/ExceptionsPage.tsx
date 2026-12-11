@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { DataTable, type Column } from "../components/DataTable";
 import { FilterBar } from "../components/FilterBar";
 import { FormField } from "../components/FormField";
+import { Select } from "../components/Select";
 import { StatusText } from "../components/StatusText";
 import { ViewState } from "../components/ViewState";
 import { selectIsPlanner } from "../features/auth/authSlice";
@@ -21,6 +22,7 @@ import { useIdempotentKey } from "../hooks/useIdempotentMutation";
 import type { ExceptionItem, ExceptionSummary, ExceptionType, Priority } from "../types/api";
 import { parseApiError } from "../utils/errors";
 import { formatDateTime, formatNumber } from "../utils/format";
+import styles from "./ExceptionsPage.module.css";
 
 export function ExceptionsPage() {
   const [sp, setSp] = useSearchParams();
@@ -42,6 +44,7 @@ export function ExceptionsPage() {
   const [reassignTarget, setReassignTarget] = useState<ExceptionItem | null>(null);
   const [overrideTarget, setOverrideTarget] = useState<ExceptionItem | null>(null);
   const [splitOrderId, setSplitOrderId] = useState<number | null>(null);
+  const [openMenuId, setOpenMenuId] = useState<number | null>(null);
 
   const [getSummary, { isLoading: summarizing }] = useGetExceptionSummaryMutation();
   const { getKey, renewKey } = useIdempotentKey();
@@ -87,73 +90,137 @@ export function ExceptionsPage() {
       key: "actions",
       header: "Actions",
       render: (e) => (
-        <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-          <button type="button" onClick={() => handleExplain(e.order_id)}>
-            Explain
+        <div className={styles.actionGroup}>
+          <button
+            type="button"
+            className={styles.explainBtn}
+            onClick={() => handleExplain(e.order_id)}
+          >
+            ✦ Explain
           </button>
+          <Link to={`/orders/${e.order_id}`}>View Order</Link>
           {isPlanner && e.resolved_at === null && (
-            <>
-              <button type="button" onClick={() => setExpediteTarget(e)}>
-                Expedite
+            <div className={styles.menuWrap}>
+              <button
+                type="button"
+                onClick={() => setOpenMenuId(openMenuId === e.id ? null : e.id)}
+              >
+                Actions ▾
               </button>
-              <button type="button" onClick={() => setReassignTarget(e)}>
-                Reassign
-              </button>
-              <button type="button" onClick={() => setOverrideTarget(e)}>
-                Override Date
-              </button>
-              <button type="button" onClick={() => setSplitOrderId(e.order_id)}>
-                Split
-              </button>
-            </>
+              {openMenuId === e.id && (
+                <div className={styles.menu} onClick={() => setOpenMenuId(null)}>
+                  <button
+                    type="button"
+                    className={styles.menuItem}
+                    onClick={() => setExpediteTarget(e)}
+                  >
+                    Expedite Receipt
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.menuItem}
+                    onClick={() => setReassignTarget(e)}
+                  >
+                    Reassign Location
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.menuItem}
+                    onClick={() => setOverrideTarget(e)}
+                  >
+                    Override Promise Date
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.menuItem}
+                    onClick={() => setSplitOrderId(e.order_id)}
+                  >
+                    Split Shipment
+                  </button>
+                </div>
+              )}
+            </div>
           )}
         </div>
       ),
     },
   ];
 
+  const rows = data ?? [];
+  const openCount = rows.filter((r) => r.resolved_at === null).length;
+  const highCritCount = rows.filter(
+    (r) => r.severity === "HIGH" || r.severity === "CRITICAL",
+  ).length;
+  const backorderCount = rows.filter((r) => r.type === "BACKORDER").length;
+  const latePromiseCount = rows.filter((r) => r.type === "LATE_PROMISE").length;
+
   return (
-    <div>
-      <h1 style={{ margin: "0 0 1rem" }}>Exceptions Queue</h1>
+    <div className={styles.page}>
+      <div className={styles.hero}>
+        <div className={styles.eyebrow}>FULFILLMENT INTELLIGENCE</div>
+        <h1 className={styles.title}>Exceptions Queue</h1>
+        <p className={styles.subtitle}>
+          Monitor fulfillment risks, investigate disruptions and resolve operational exceptions.
+        </p>
+      </div>
+      <div className={styles.kpiGrid}>
+        <div className={styles.kpiCard}>
+          <div className={styles.kpiLabel}>Open exceptions</div>
+          <div className={styles.kpiVal}>{openCount}</div>
+        </div>
+        <div className={styles.kpiCard}>
+          <div className={styles.kpiLabel}>High / Critical</div>
+          <div className={styles.kpiVal}>{highCritCount}</div>
+        </div>
+        <div className={styles.kpiCard}>
+          <div className={styles.kpiLabel}>Backorder exceptions</div>
+          <div className={styles.kpiVal}>{backorderCount}</div>
+        </div>
+        <div className={styles.kpiCard}>
+          <div className={styles.kpiLabel}>Late promises</div>
+          <div className={styles.kpiVal}>{latePromiseCount}</div>
+        </div>
+      </div>
       <FilterBar>
         <FormField id="ex-status" label="Status">
-          <select
+          <Select
             id="ex-status"
             value={status}
-            onChange={(e) => setParam("status", e.target.value)}
-          >
-            <option value="open">Open</option>
-            <option value="resolved">Resolved</option>
-            <option value="all">All</option>
-          </select>
+            onChange={(val) => setParam("status", val)}
+            options={[
+              { value: "open", label: "Open" },
+              { value: "resolved", label: "Resolved" },
+              { value: "all", label: "All" },
+            ]}
+          />
         </FormField>
         <FormField id="ex-type" label="Type">
-          <select id="ex-type" value={type} onChange={(e) => setParam("type", e.target.value)}>
-            <option value="">All</option>
-            {[
-              "LATE_PROMISE",
-              "BACKORDER",
-              "DELAYED_RECEIPT",
-              "CANCELED_RECEIPT",
-              "HIGH_PRIORITY_SHORTAGE",
-            ].map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
+          <Select
+            id="ex-type"
+            value={type}
+            onChange={(val) => setParam("type", val)}
+            options={[
+              { value: "", label: "All" },
+              { value: "LATE_PROMISE", label: "Late Promise" },
+              { value: "BACKORDER", label: "Backorder" },
+              { value: "DELAYED_RECEIPT", label: "Delayed Receipt" },
+              { value: "CANCELED_RECEIPT", label: "Canceled Receipt" },
+              { value: "HIGH_PRIORITY_SHORTAGE", label: "High Priority Shortage" },
+            ]}
+          />
         </FormField>
         <FormField id="ex-prio" label="Priority">
-          <select
+          <Select
             id="ex-prio"
             value={priority}
-            onChange={(e) => setParam("priority", e.target.value)}
-          >
-            <option value="">All</option>
-            <option value="HIGH">HIGH</option>
-            <option value="MED">MED</option>
-            <option value="LOW">LOW</option>
-          </select>
+            onChange={(val) => setParam("priority", val)}
+            options={[
+              { value: "", label: "All" },
+              { value: "HIGH", label: "High" },
+              { value: "MED", label: "Medium" },
+              { value: "LOW", label: "Low" },
+            ]}
+          />
         </FormField>
       </FilterBar>
 
@@ -230,6 +297,23 @@ export function ExceptionsPage() {
         summary={summaryData}
         isLoading={summarizing}
         error={summaryErr}
+        isPlanner={isPlanner}
+        onSelectAction={(rec) => {
+          const orderNum = summaryData?.header?.order_number;
+          const match = orderNum ? rows.find((r) => r.order_number === orderNum) : undefined;
+          const orderId = match?.order_id;
+          setExplainOpen(false);
+          if (!orderId) return;
+          if (rec.action_type === "SPLIT_SHIPMENT") {
+            setSplitOrderId(orderId);
+          } else if (rec.action_type === "REASSIGN_LOCATION" && match) {
+            setReassignTarget(match);
+          } else if (rec.action_type === "EXPEDITE_RECEIPT" && match) {
+            setExpediteTarget(match);
+          } else if (rec.action_type === "OVERRIDE_PROMISED_DATE" && match) {
+            setOverrideTarget(match);
+          }
+        }}
         onClose={() => setExplainOpen(false)}
       />
     </div>

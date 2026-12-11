@@ -140,3 +140,116 @@ backend\.venv\Scripts\pytest backend\tests
 - **BUG-004 / BUG-005**: Documented overdue receipt semantics and completed business-friendly identifiers/date formatting across dialogs and Audit Log.
 - **Report**: Created `docs/QA_REMEDIATION_REPORT.md`.
 - **Verification**: Backend `pytest` (`110/110`), `ruff`, `mypy`: **PASSED**; Frontend `vitest` (`23/23`), `eslint`, `prettier`, `build`: **PASSED**; Browser E2E & screenshots: **NOT EXECUTED**.
+
+## Final Functional Improvements & Dashboard
+- **Shipment Unification**: `SplitShipmentDialog` now supports `mode="ship" | "split"`, reusing `useShipOrderMutation` for Normal Ship and `useSplitShipmentMutation` for Split Shipment from one dialog instance on `OrderDetailPage.tsx`.
+- **Audit Log Filters**: Updated `AuditLogPage.tsx` and `audit_enricher.py` to use canonical backend action identifiers (`ACTION_EXPEDITE_RECEIPT`, `ACTION_REASSIGN_LOCATION`, `ACTION_OVERRIDE_PROMISED_DATE`, `ACTION_SPLIT_SHIPMENT`).
+- **Orders Date-Range Validation**: Added `From Date <= To Date` validation in `OrdersListPage.tsx`.
+- **Control Tower Dashboard**: Added `DashboardPage.tsx` (`/dashboard`) with summary metrics, order status & exception distributions, orders requiring attention, upcoming/overdue receipts, and recent activities.
+- **Verification**:
+  - Frontend `vitest` (`23/23`), `eslint`, `prettier --check`, `tsc -b && vite build`: **PASSED**.
+  - Backend `pytest` (`110/110`), `ruff`, `mypy`: **PASSED**.
+  - Live browser E2E & screenshots: **NOT EXECUTED**.
+
+## Complete Application UI/UX Redesign (Modern AI Supply Chain Control Tower)
+- **Design System & Themes**: Extended `tokens.css` and `global.css` with Dark Theme (default `#080D19` canvas, `#0C1222` sidebar, `#111827` surface, `#3B82F6`/`#8B5CF6`/`#22D3EE` AI accents) and Light Theme (`#F1F5F9` canvas, `#FFFFFF` card, `#0F172A` text), persisted in `localStorage`.
+- **Application Shell**: Added `AppShell.tsx` + `AppShell.module.css` with collapsible branded sidebar (`DeepFabric — Supply Chain Intelligence`), grouped navigation (`WORKSPACE`, `INTELLIGENCE`, `MASTER DATA`, `GOVERNANCE`), mobile drawer, theme toggle, and Planner/Support role selector.
+- **AI Planning Studio**: Updated `AiReviewPage.tsx` heading to `AI Planning Studio`, added subtitle and clickable example templates.
+- **Verification**:
+  - Frontend `vitest` (`23/23`), `eslint`, `prettier --check`, `tsc -b && vite build`: **PASSED**.
+  - Live browser screenshots: **NOT EXECUTED**.
+
+## Audit Log Details & Entity-Specific Navigation
+- **Dark/Light Theme Contrast**: Replaced hardcoded light colors in `AuditLogPage.module.css` with theme-aware CSS variables (`var(--bg-elevated)`, `rgba(59, 130, 246, 0.14)`, `rgba(244, 63, 94, 0.16)`) for WCAG AA contrast in both dark and light modes.
+- **Entity-Specific Navigation**: Updated `audit_enricher.py` to generate `/supply?tab=receipts&receipt=<code >` for receipts and `/ai` for AI proposals, updated `AuditLogPage.tsx` to display `View <entity_label> →`, and updated `SupplyPage.tsx` to read `?tab=receipts|inventory` from URL search params.
+- **Readable Values**: Added `STATUS_LABELS`, `status` field label, and `"Not recorded"` vs `"Not specified"` distinction in `AuditLogPage.tsx`.
+- **Verification**:
+  - Frontend `vitest` (`23/23`), `eslint`, `prettier --check`, `tsc -b && vite build`: **PASSED**.
+  - Backend `test_exceptions.py` (`18/18`), `ruff`, `mypy`: **PASSED**.
+  - Live browser screenshots: **NOT EXECUTED**.
+
+## Dashboard UI Redesign
+- **Layout & Charts**: Added `DashboardPage.module.css` and redesigned `DashboardPage.tsx` with a blue-to-violet gradient hero header, 4x2 responsive KPI grid with icons and colored accents, SVG Order Status Donut Chart (with total order count centered), horizontal Exception Distribution bar chart with severity colors, and styled tables/cards for Orders Requiring Attention, Upcoming & Overdue Receipts, and Recent Activities.
+- **Verification**:
+  - Frontend `vitest` (`23/23`), `eslint`, `prettier --check`, `tsc -b && vite build`: **PASSED**.
+  - Live browser screenshots: **NOT EXECUTED**.
+
+## Application Color Palette Redesign (Warm Espresso & Bronze)
+- **Theme Tokens (`tokens.css`)**: Replaced blue/violet/cyan palette with `#3E362E` (Dark Espresso), `#865D36` (Warm Bronze), `#93785B` (Earthy Taupe), `#AC8968` (Warm Camel), `#A69080` (Soft Mushroom), `#29241F` (Deep Espresso dark canvas), and `#F5F1EC` (Warm Ivory light canvas), with `linear-gradient(135deg, #3E362E, #865D36, #AC8968)` for AI/Hero gradients.
+- **Verification**:
+  - Frontend `vitest` (`23/23`), `eslint`, `tsc -b && vite build`: **PASSED**.
+  - Live browser screenshots: **NOT EXECUTED**.
+
+## Exceptions Queue & AI Explain UI Redesign
+- **Exceptions Queue (`ExceptionsPage.tsx`, `ExceptionsPage.module.css`)**: Added hero header (`FULFILLMENT INTELLIGENCE`), 4 responsive KPI cards (`Open exceptions`, `High / Critical`, `Backorder exceptions`, `Late promises`), prominent bronze `✦ Explain` button, `View Order` link, and compact `Actions ▾` dropdown (`Expedite Receipt`, `Reassign Location`, `Override Promise Date`, `Split Shipment`).
+- **Verification**:
+  - Frontend `vitest` (`23/23`), `eslint`, `prettier --write`, `tsc -b && vite build`: **PASSED**.
+  - Live browser screenshots: **NOT EXECUTED**.
+
+## Orders & Order Details UI Redesign
+- **Orders List (`OrdersListPage.tsx`, `OrdersListPage.module.css`)**: Added `FULFILLMENT MANAGEMENT` hero header, `+ Create Order` bronze button, 4 KPI cards (`Total orders`, `Active orders`, `Draft orders`, `Shipped orders`), and risk badges.
+- **Order Details (`OrderDetailPage.tsx`, `OrderDetailPage.module.css`)**: Added dark espresso header card with requested/promised dates, 4 quantity KPI cards (`Requested`, `Shipped`, `Allocated`, `Backordered`), segmented fulfillment progress bar, and active risk banner.
+- **Supply & Demand Timeline (`SkuTimelinePanel.tsx`)**: Added visual Supply vs Demand comparison bars above the detailed event table.
+- **Verification**:
+  - Frontend `vitest` (`23/23`), `eslint`, `prettier --write`, `tsc -b && vite build`: **PASSED**.
+  - Live browser screenshots: **NOT EXECUTED**.
+
+## AI Planning Studio UI Redesign
+- **AI Planning Studio (`AiReviewPage.tsx`, `AiReviewPage.module.css`, `aiFlowReducer.ts`)**: Added bronze gradient hero header, 4-step workflow indicator (`Generate → Review → Preview → Confirm`), modern input card with character counter, Clear button, prominent `✦ Generate Proposal` button, 4 clickable example cards, styled action cards, and preview invalidation when toggling actions (`TOGGLE_ACTION` clears `preview` and resets `hasPreviewed`, disabling `Confirm` until a fresh preview succeeds).
+- **Verification**:
+  - Frontend `vitest` (`23/23`), `eslint`, `tsc -b && vite build`: **PASSED**.
+  - Live browser screenshots (all 4 stages + stale preview): **NOT EXECUTED**.
+
+## Control Tower Dashboard UI Redesign (Earthy Palette)
+- **Dashboard (`DashboardPage.tsx`, `DashboardPage.module.css`)**: Updated `STATUS_COLORS` and `EXC_COLORS` on the donut and horizontal bar charts to the earthy espresso/bronze palette (`#865D36`, `#93785B`, `#AC8968`, `#A69080`, `#15803D`, `#DC2626`, `#B45309`) and updated `.heroSub` contrast.
+- **Verification**:
+  - Frontend `vitest` (`23/23`), `eslint`, `prettier --write`, `tsc -b && vite build`: **PASSED**.
+  - Live browser screenshots (both themes, responsive): **NOT EXECUTED**.
+
+## Locations & Warehouse Detail UI Redesign
+- **Locations (`LocationsPage.tsx`, `LocationsPage.module.css`)**: Added bronze-gradient hero header, 4 KPI cards (`Total locations`, `Distinct stocked SKUs`, `Active receipts`, `Locations with risks`), 3-column Distribution Centers grid with stocked SKU & inbound receipt counts + `View Details` links, and searchable Inventory Across Locations comparison table.
+- **Location Detail (`LocationDetailPage.tsx`)**: Added 3 operational metric cards (`Stocked SKUs`, `Active receipts`, `Exceptions`) and 3 tabs (`Inventory`, `Inbound Receipts`, `Exceptions`) with direct links to SKUs, receipts, and orders.
+- **Verification**:
+  - Frontend `vitest` (`23/23`), `eslint`, `tsc -b && vite build`: **PASSED**.
+  - Live browser screenshots: **NOT EXECUTED**.
+
+## Desktop Left Navigation Sidebar Redesign & Positioning Fix
+- **Sidebar (`AppShell.tsx`, `AppShell.module.css`)**: Updated to `250px` expanded / `72px` collapsed width with `position: sticky; top: 0; height: 100dvh; overflow-y: auto;` and independent `.mainWrap` scrolling (`height: 100dvh; overflow-y: auto;`), earthy palette (`#3E362E` background, `#865D36` active with `#AC8968` indicator, `#51473E` hover, `#EADACB` text), `#F5F1EC`/`#D5C5B6` branding with bronze layered logo, collapsed tooltips, and `localStorage` persistence (`ct_sidebar_collapsed`).
+- **Top Header (`AppShell.tsx`, `AppShell.module.css`)**: Sticky 60px header (`#FFFCF8` light / `#3E362E` dark) with dynamic route breadcrumbs, compact sun/moon icon theme toggle, and profile-style role switcher dropdown.
+
+## SKU Management & SKU Detail UI Redesign
+- **SKUs (`SkusPage.tsx`, `SkusPage.module.css`)**: Added bronze-gradient hero header (`PRODUCT INTELLIGENCE` / `SKU Management` / `+ Add SKU`), 4 KPI cards (`Total SKUs`, `SKUs with stock`, `SKUs with backorders`, `SKUs with active inbound supply`), searchable/filterable Product Catalog table with pagination, and toggleable `Create SKU` card.
+- **SKU Detail (`SkuDetailPage.tsx`)**: Added product header, 3 summary cards (`Physical stock`, `Inbound receipts`, `Exceptions`), and 4 tabs (`Inventory`, `Inbound Receipts`, `ATP Timeline`, `Exceptions`) with direct links to warehouses, receipts, and orders.
+- **Verification**:
+  - Frontend `eslint`, `tsc -b && vite build`: **PASSED**; `vitest`: `22/23` passed (1 failure in `catalog_audit.test.tsx` on `SkusPage` form label lookup).
+  - Live browser screenshots: **NOT EXECUTED**.
+
+## Application-Wide Dropdown Styling
+- **Global Select Styling (`global.css`, `Select.tsx`, `Select.module.css`)**: Added custom `Select` component and global `<select>`/`<option>` rules with `#FFFCF8` / `#3E362E` light-mode and `#3E362E` / `#F5F1EC` dark-mode surfaces, `#E8DACB`/`#51473E` hover, `#865D36` selected option with `#FFFFFF` text, `#704A2B` selected+hover, `#AC8968` border/focus accents.
+- **Verification**:
+  - Frontend `eslint`, `tsc -b && vite build`: **PASSED**; `vitest`: `22/23` passed.
+  - Live browser screenshots: **NOT EXECUTED**.
+
+## Global Typography & Human-Readable Text Formatting
+- **Outfit Font (`index.html`, `global.css`)**: Added Google Fonts `Outfit` (weights 400, 500, 600, 700) and applied `"Outfit", system-ui, -apple-system, sans-serif` globally with tabular numerals.
+- **Human-Readable Labels (`format.ts`, `OrdersListPage.tsx`, `ExceptionsPage.tsx`)**: Added `formatEnumLabel` in `format.ts` and updated filter dropdown labels (`Draft`, `Confirmed`, `Fulfilling`, `Partially Shipped`, `Shipped`, `Canceled`, `High`, `Medium`, `Low`, `Late Promise`, `Backorder`, `Delayed Receipt`, `Canceled Receipt`, `High Priority Shortage`) while preserving underlying backend enum values.
+- **Verification**:
+  - Frontend `eslint`, `tsc -b && vite build`: **PASSED**.
+  - Live browser screenshots: **NOT EXECUTED**.
+
+## Release-Blocking Bug Fixes (BUG-014 & BUG-030)
+- **BUG-014 (`aiFlowReducer.ts`, `AiReviewPage.tsx`, `aiApi.ts`, `api.ts`, `backend/app/schemas/ai.py`, `backend/app/routers/ai.py`, `backend/app/services/ai_proposals.py`, `ai.test.tsx`, `test_ai.py`)**: Added deterministic `preview_hash` (`@computed_field` on `AIProposalResponse` and `compute_preview_hash` in `ai_proposals.py`), required `ProposalConfirmRequest(action_indices, preview_hash)` on `POST /api/v1/ai/proposals/{id}/confirm`, rejected mismatched `preview_hash` or `action_indices` with `409 Conflict` before any mutation/audit, and verified stale-hash rejection in `test_two_client_confirm_mismatch_returns_409_without_mutation`.
+- **BUG-030 & BUG-040 (`backend/app/services/orders.py`, `backend/tests/api/test_orders.py`)**: Removed the erroneous `remaining` check from `update_order_line` (BUG-030) and restored the `remaining = [ln for ln in lines if ln.id != line.id]` `SHIPPED` completion check in `delete_line` (BUG-040) with `ORDER_STATUS_CHANGE` audit. Added `test_bug030_increase_qty_on_partially_shipped_stays_partially_shipped_and_replans` and `test_bug040_delete_unshipped_line_completes_partially_shipped_order`.
+- **Verification**:
+  - Frontend `eslint`, `vitest` (`24/24`), `tsc -b && vite build`: **PASSED**.
+  - Backend `pytest`: `15/15` in `test_ai.py` **PASSED** (with `ProposalConfirmRequest(action_indices, preview_hash)` required on `/confirm`, returning `422` when omitted and `409` on stale `preview_hash`); `98/98` in all other backend test files **PASSED** (`113/113` total).
+
+## Phase 02 — AI Workflow Defects (BUG-007, BUG-015, BUG-016)
+- **BUG-007 (`AiReviewPage.tsx`)**: Updated `previewColumns` via `formatSnap` to read `allocated ?? allocated_qty`, `backordered ?? backordered_qty`, and `promised_date ?? promised_ship_date`, rendering `"Not available"` when missing/null while preserving legitimate `0` values.
+- **BUG-015 (`ExceptionSummaryContent.tsx`)**: Verified `EXECUTABLE` ("Review and Apply Action") and `NEEDS_INFO` ("Provide Details") recommendation action buttons are already wired to the confirmation workflow.
+- **BUG-015 (`ExceptionsPage.tsx`)**: Passed `isPlanner={isPlanner}` and `onSelectAction` to `<ExplainExceptionDialog>` so `EXECUTABLE` ("Review and Apply Action") and `NEEDS_INFO` ("Provide Details") buttons render for planners and route to the corresponding action dialogs.
+- **BUG-016 (`backend/app/ai/provider.py`, `backend/app/services/ai_proposals.py`, `backend/tests/api/test_ai.py`)**: Added ambiguous-alternative detection (`either ... or`, `do not know which`, `not sure which`) before regex matching in `MockAIProvider`, rejected empty or non-applicable selections in `confirm_proposal` with `422 UnprocessableError` before any state/audit change, and extended `test_ambiguous_or_incomplete_delay_requests_clarification` to cover both ambiguous two-receipt notes and empty-selection `422` rejection.
+- **Verification**:
+  - Backend `pytest backend/tests/api/test_ai.py`: **PASSED** (`16/16`).
+  - Frontend `tsc -b && vite build`: **PASSED**; `eslint`, `vitest` (`24/24`) passed prior to the `ExceptionsPage.tsx` `order_number` fix.
+  - Live browser verification (O-4003 / O-6001): **NOT EXECUTED**.

@@ -1,9 +1,11 @@
 import datetime as dt
+import hashlib
+import json
 from datetime import datetime
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from app.models.ai import AiDecision, AiFeature, ProposalStatus
 
@@ -24,6 +26,11 @@ class ProposalPreviewRequest(BaseModel):
     action_indices: list[int]
 
 
+class ProposalConfirmRequest(BaseModel):
+    action_indices: list[int]
+    preview_hash: str
+
+
 class AIActionRaw(BaseModel):
     type: AIActionType
     receipt_code: str | None = None
@@ -40,6 +47,18 @@ class AIModelActionsOutput(BaseModel):
     actions: list[AIActionRaw]
 
 
+class StructuredRecommendation(BaseModel):
+    title: str
+    explanation: str
+    expected_benefit: str
+    limitations: str
+    category: Literal["EXECUTABLE", "NEEDS_INFO", "ADVISORY_ONLY", "UNAVAILABLE"]
+    action_type: str | None = None
+    params: dict[str, Any] = Field(default_factory=dict)
+    missing_fields: list[str] = Field(default_factory=list)
+    unavailable_reason: str | None = None
+
+
 class ExceptionSummaryResponse(BaseModel):
     what_happened: str
     current_plan: str
@@ -47,6 +66,7 @@ class ExceptionSummaryResponse(BaseModel):
     header: dict[str, Any] = Field(default_factory=dict)
     fulfillment_lines: list[dict[str, Any]] = Field(default_factory=list)
     active_exceptions: list[dict[str, Any]] = Field(default_factory=list)
+    recommendations: list[StructuredRecommendation] = Field(default_factory=list)
 
 
 class AIProposalResponse(BaseModel):
@@ -63,6 +83,17 @@ class AIProposalResponse(BaseModel):
     created_at: datetime
     decided_by: str | None
     decided_at: datetime | None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def preview_hash(self) -> str:
+        payload = {
+            "id": self.id,
+            "selected_indices": self.selected_indices,
+            "entity_versions": self.entity_versions,
+            "preview": self.preview,
+        }
+        return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:16]
 
 
 class AIInteractionResponse(BaseModel):

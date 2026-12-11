@@ -1,4 +1,4 @@
-import type { ExceptionSummary } from "../../types/api";
+import type { ExceptionSummary, StructuredRecommendation } from "../../types/api";
 
 function formatLongDate(iso: string | null | undefined): string {
   if (!iso || iso === "Unavailable — insufficient supply") {
@@ -15,7 +15,15 @@ function formatLongDate(iso: string | null | undefined): string {
   }).format(d);
 }
 
-export function ExceptionSummaryContent({ summary }: { summary: ExceptionSummary }) {
+export function ExceptionSummaryContent({
+  summary,
+  isPlanner = false,
+  onSelectAction,
+}: {
+  summary: ExceptionSummary;
+  isPlanner?: boolean;
+  onSelectAction?: (rec: StructuredRecommendation) => void;
+}) {
   const header = summary.header;
   const lines = summary.fulfillment_lines ?? [];
   const excs = summary.active_exceptions ?? [];
@@ -182,12 +190,63 @@ export function ExceptionSummaryContent({ summary }: { summary: ExceptionSummary
       )}
 
       <section aria-label="Recommended Actions">
-        <h3 style={{ margin: "0 0 0.25rem" }}>Recommended Actions</h3>
-        <ol style={{ margin: 0, paddingInlineStart: "1.25rem" }}>
-          {summary.next_best_actions.map((act, i) => (
-            <li key={i}>{act}</li>
-          ))}
-        </ol>
+        <h3 style={{ margin: "0 0 0.5rem" }}>Recommended Actions</h3>
+        {summary.recommendations && summary.recommendations.length > 0 ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+            {summary.recommendations.map((rec, i) => (
+              <div
+                key={i}
+                style={{
+                  border: "1px solid var(--border-subtle, #e2e8f0)",
+                  borderRadius: 6,
+                  padding: "0.65rem",
+                  background: "var(--surface-card, #ffffff)",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem" }}>
+                  <strong>{rec.title}</strong>
+                  <span style={{ fontSize: "0.75rem", color: "var(--text-muted, #64748b)" }}>
+                    {rec.category}
+                  </span>
+                </div>
+                <p style={{ margin: "0.25rem 0", fontSize: "0.9rem" }}>{rec.explanation}</p>
+                <div style={{ fontSize: "0.8rem", color: "var(--text-muted, #64748b)" }}>
+                  <div>Benefit: {rec.expected_benefit}</div>
+                  <div>Limitations: {rec.limitations}</div>
+                </div>
+                <div style={{ marginTop: "0.5rem" }}>
+                  {rec.category === "EXECUTABLE" && isPlanner && onSelectAction && (
+                    <button type="button" onClick={() => onSelectAction(rec)}>
+                      Review and Apply Action
+                    </button>
+                  )}
+                  {rec.category === "NEEDS_INFO" && isPlanner && onSelectAction && (
+                    <button type="button" onClick={() => onSelectAction(rec)}>
+                      Provide Details
+                    </button>
+                  )}
+                  {rec.category === "ADVISORY_ONLY" && (
+                    <button type="button" disabled>
+                      Manual Action Required
+                    </button>
+                  )}
+                  {rec.category === "UNAVAILABLE" && (
+                    <button type="button" disabled title={rec.unavailable_reason ?? undefined}>
+                      Currently Unavailable
+                      {rec.unavailable_reason ? ` (${rec.unavailable_reason})` : ""}
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <ol style={{ margin: 0, paddingInlineStart: "1.25rem" }}>
+            {summary.next_best_actions.map((act, i) => (
+              <li key={i}>{act}</li>
+            ))}
+          </ol>
+        )}
       </section>
 
       <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--text-muted, #64748b)" }}>

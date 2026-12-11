@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from alembic.config import Config
+from dotenv import load_dotenv
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
@@ -14,6 +15,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.main import app
 
+load_dotenv()
 settings.ai_provider = "mock"
 
 TEST_DATABASE_URL = os.getenv(

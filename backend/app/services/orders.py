@@ -288,20 +288,6 @@ class OrderService:
                 before_json={"status": "PARTIALLY_SHIPPED"},
                 after_json={"status": "SHIPPED"},
             )
-        remaining = [ln for ln in lines if ln.id != line.id]
-        if order.status == OrderStatus.PARTIALLY_SHIPPED and all(
-            ln.shipped_qty == ln.requested_qty for ln in remaining
-        ):
-            order.status = OrderStatus.SHIPPED
-            record_audit(
-                self.db,
-                user=user,
-                action="ORDER_STATUS_CHANGE",
-                entity_type="order",
-                entity_id=order.id,
-                before_json={"status": "PARTIALLY_SHIPPED"},
-                after_json={"status": "SHIPPED"},
-            )
         if order.status != OrderStatus.DRAFT:
             recompute_skus(self.db, [ln.sku_id for ln in lines])
         self.db.commit()

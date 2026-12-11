@@ -37,3 +37,38 @@ export function formatPlural(count: number, singular: string, plural: string): s
   const form = pluralRules.select(count);
   return `${formatNumber(count)} ${form === "one" ? singular : plural}`;
 }
+
+const ENUM_LABELS: Record<string, string> = {
+  HIGH: "High",
+  MED: "Medium",
+  LOW: "Low",
+  DRAFT: "Draft",
+  CONFIRMED: "Confirmed",
+  FULFILLING: "Fulfilling",
+  PARTIALLY_SHIPPED: "Partially Shipped",
+  SHIPPED: "Shipped",
+  CANCELED: "Canceled",
+  PLANNED: "Planned",
+  IN_TRANSIT: "In Transit",
+  RECEIVED: "Received",
+  LATE_PROMISE: "Late Promise",
+  BACKORDER: "Backorder",
+  DELAYED_RECEIPT: "Delayed Receipt",
+  CANCELED_RECEIPT: "Canceled Receipt",
+  HIGH_PRIORITY_SHORTAGE: "High Priority Shortage",
+  DELAY_RECEIPT: "Delay Receipt",
+  EXPEDITE_RECEIPT: "Expedite Receipt",
+  REASSIGN_LOCATION: "Reassign Location",
+  OVERRIDE_PROMISED_DATE: "Override Promised Date",
+  SPLIT_SHIPMENT: "Split Shipment",
+  NOT_APPLICABLE: "Not Applicable",
+};
+
+export function formatEnumLabel(value: string): string {
+  if (ENUM_LABELS[value]) return ENUM_LABELS[value];
+  return value
+    .toLowerCase()
+    .split("_")
+    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ""))
+    .join(" ");
+}

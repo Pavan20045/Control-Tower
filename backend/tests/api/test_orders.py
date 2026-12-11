@@ -565,3 +565,96 @@ def test_support_cannot_mutate_orders(client: TestClient) -> None:
         headers={**SUPPORT, "Idempotency-Key": "sup-o"},
     )
     assert res.status_code == 403
+
+
+def test_bug030_increase_qty_on_partially_shipped_stays_partially_shipped_and_replans(
+    client: TestClient,
+) -> None:
+    sku_id, loc_id = _setup_sku_loc_oh(client, 10)
+    o = _create_order(client, "ORD-B30", sku_id, 6)
+    c = client.post(
+        f"/api/v1/orders/{o['id']}/confirm",
+        json={"version": 1},
+        headers={**PLANNER, "Idempotency-Key": "cb30"},
+    ).json()
+    rel = client.post(
+        f"/api/v1/orders/{o['id']}/release",
+        json={"version": c["version"]},
+        headers={**PLANNER, "Idempotency-Key": "rb30"},
+    ).json()
+    line_id = rel["lines"][0]["id"]
+    shipped = client.post(
+        f"/api/v1/orders/{o['id']}/ship",
+        json={"version": rel["version"], "lines": [{"line_id": line_id, "qty": 4}]},
+        headers={**PLANNER, "Idempotency-Key": "sb30"},
+    ).json()
+    assert shipped["status"] == "PARTIALLY_SHIPPED"
+
+    upd = client.patch(
+        f"/api/v1/orders/{o['id']}/lines/{line_id}",
+        json={"version": shipped["version"], "requested_qty": 7},
+        headers=PLANNER,
+    )
+    assert upd.status_code == 200
+    body = upd.json()
+    assert body["status"] == "PARTIALLY_SHIPPED"
+    ln = body["lines"][0]
+    assert ln["requested_qty"] == 7
+    assert ln["shipped_qty"] == 4
+    assert ln["plan"]["allocated_qty"] == 3
+    assert ln["plan"]["backordered_qty"] == 0
+
+    inv = client.get(f"/api/v1/inventory?sku_id={sku_id}&location_id={loc_id}", headers=PLANNER)
+    assert inv.json()[0]["on_hand_qty"] == 6
+
+
+def test_bug040_delete_unshipped_line_completes_partially_shipped_order(
+    client: TestClient,
+) -> None:
+    sku_a, loc_id = _setup_sku_loc_oh(client, 10)
+    sku_b = client.post(
+        "/api/v1/skus",
+        json={"sku_code": "SKU-B40", "name": "Part B", "lead_time_days": 5},
+        headers={**PLANNER, "Idempotency-Key": "sb40-sku"},
+    ).json()["id"]
+    o = client.post(
+        "/api/v1/orders",
+        json={
+            "order_number": "ORD-B40",
+            "customer_name": "Test",
+            "priority": "MED",
+            "lines": [
+                {"sku_id": sku_a, "requested_qty": 4},
+                {"sku_id": sku_b, "requested_qty": 3},
+            ],
+        },
+        headers={**PLANNER, "Idempotency-Key": "ob40"},
+    ).json()
+    c = client.post(
+        f"/api/v1/orders/{o['id']}/confirm",
+        json={"version": 1},
+        headers={**PLANNER, "Idempotency-Key": "cb40"},
+    ).json()
+    rel = client.post(
+        f"/api/v1/orders/{o['id']}/release",
+        json={"version": c["version"]},
+        headers={**PLANNER, "Idempotency-Key": "rb40"},
+    ).json()
+    line_a_id = rel["lines"][0]["id"]
+    line_b_id = rel["lines"][1]["id"]
+    shipped = client.post(
+        f"/api/v1/orders/{o['id']}/ship",
+        json={"version": rel["version"], "lines": [{"line_id": line_a_id, "qty": 4}]},
+        headers={**PLANNER, "Idempotency-Key": "sb40-ship"},
+    ).json()
+    assert shipped["status"] == "PARTIALLY_SHIPPED"
+
+    d = client.delete(
+        f"/api/v1/orders/{o['id']}/lines/{line_b_id}?version={shipped['version']}",
+        headers=PLANNER,
+    )
+    assert d.status_code == 200
+    after = client.get(f"/api/v1/orders/{o['id']}", headers=PLANNER).json()
+    assert after["status"] == "SHIPPED"
+    inv = client.get(f"/api/v1/inventory?sku_id={sku_a}&location_id={loc_id}", headers=PLANNER)
+    assert inv.json()[0]["on_hand_qty"] == 6

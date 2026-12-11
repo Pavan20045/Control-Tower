@@ -19,6 +19,7 @@ describe("SkusPage and LocationsPage", () => {
     const user = userEvent.setup();
     renderWithProviders(<SkusPage />, { role: "planner" });
 
+    await user.click(screen.getByRole("button", { name: /\+ Add SKU/i }));
     await user.click(screen.getByRole("button", { name: /Create SKU/i }));
     expect(screen.getByText(/SKU code is required/i)).toBeInTheDocument();
 
@@ -44,6 +45,7 @@ describe("SkusPage and LocationsPage", () => {
     const user = userEvent.setup();
     renderWithProviders(<LocationsPage />, { role: "planner" });
 
+    await user.click(screen.getByRole("button", { name: /\+ Add Location/i }));
     await user.type(screen.getByLabelText(/^Code$/i), "NJ");
     await user.type(screen.getByLabelText(/^Name$/i), "New Jersey");
     await user.click(screen.getByRole("button", { name: /Create Location/i }));

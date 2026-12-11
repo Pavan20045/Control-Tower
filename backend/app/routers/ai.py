@@ -15,6 +15,7 @@ from app.schemas.ai import (
     AIProposalResponse,
     ExceptionSummaryResponse,
     PlannerNoteRequest,
+    ProposalConfirmRequest,
     ProposalPreviewRequest,
 )
 from app.services.ai_proposals import (
@@ -105,12 +106,19 @@ def post_proposal_preview(
 @router.post("/proposals/{proposal_id}/confirm", response_model=AIProposalResponse)
 def post_proposal_confirm(
     proposal_id: int,
+    body: ProposalConfirmRequest,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_planner)],
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> JSONResponse:
     def _action() -> dict[str, Any]:
-        p = confirm_proposal(db, proposal_id, user)
+        p = confirm_proposal(
+            db,
+            proposal_id,
+            user,
+            expected_indices=body.action_indices,
+            expected_preview_hash=body.preview_hash,
+        )
         db.flush()
         db.refresh(p)
         return dict(jsonable_encoder(AIProposalResponse.model_validate(p)))
@@ -119,7 +127,7 @@ def post_proposal_confirm(
         db=db,
         idempotency_key=idempotency_key,
         endpoint=f"POST /api/v1/ai/proposals/{proposal_id}/confirm",
-        payload={},
+        payload=body,
         status_code=200,
         action=_action,
     )

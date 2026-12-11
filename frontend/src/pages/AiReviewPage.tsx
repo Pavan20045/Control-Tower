@@ -1,4 +1,4 @@
-import { useReducer, useState } from "react";
+import { useReducer, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import { selectRole } from "../features/auth/authSlice";
 import {
@@ -15,6 +15,15 @@ import { ViewState } from "../components/ViewState";
 import type { AiProposal, AiProposalAction, AiProposalPreviewItem } from "../types/api";
 import { parseApiError } from "../utils/errors";
 import { formatDateOnly, formatDateTime } from "../utils/format";
+import styles from "./AiReviewPage.module.css";
+
+const ACTION_TITLES: Record<string, string> = {
+  DELAY_RECEIPT: "Delay Inbound Receipt",
+  EXPEDITE_RECEIPT: "Expedite Inbound Receipt",
+  REASSIGN_LOCATION: "Reassign Fulfillment Location",
+  SPLIT_SHIPMENT: "Partial / Split Shipment",
+  OVERRIDE_PROMISED_DATE: "Override Promised Date",
+};
 
 function formatAiError(err: unknown): string {
   const parsed = parseApiError(err);
@@ -34,7 +43,13 @@ export function AiReviewPage() {
   const role = useSelector(selectRole);
   const [note, setNote] = useState("");
   const [noteTouched, setNoteTouched] = useState(false);
+  const [hasPreviewed, setHasPreviewed] = useState(false);
   const [state, dispatch] = useReducer(aiFlowReducer, initialAiFlowState);
+  const previewSeqRef = useRef(0);
+  const latestSelectedRef = useRef<number[]>(state.selectedIndices);
+  latestSelectedRef.current = state.selectedIndices;
+  const latestProposalIdRef = useRef<number | null>(state.proposal?.id ?? null);
+  latestProposalIdRef.current = state.proposal?.id ?? null;
 
   const [genKey, setGenKey] = useState(() => crypto.randomUUID());
   const [prevKey, setPrevKey] = useState(() => crypto.randomUUID());
@@ -66,6 +81,9 @@ export function AiReviewPage() {
     e.preventDefault();
     setNoteTouched(true);
     if (trimmedNote.length < 1 || trimmedNote.length > 2000) return;
+    previewSeqRef.current += 1;
+    setPrevKey(crypto.randomUUID());
+    setHasPreviewed(false);
     dispatch({ type: "GENERATE_START" });
     try {
       const proposal = await createProposal({
@@ -73,6 +91,7 @@ export function AiReviewPage() {
         idempotencyKey: genKey,
       }).unwrap();
       setGenKey(crypto.randomUUID());
+      setHasPreviewed(false);
       dispatch({ type: "GENERATE_SUCCESS", proposal });
     } catch (err) {
       dispatch({ type: "GENERATE_ERROR", message: formatAiError(err) });
@@ -81,15 +100,27 @@ export function AiReviewPage() {
 
   async function handlePreview() {
     if (!state.proposal) return;
+    const reqSeq = ++previewSeqRef.current;
+    const reqProposalId = state.proposal.id;
+    const reqIndices = [...state.selectedIndices];
     try {
       const updated = await previewProposal({
-        id: state.proposal.id,
-        action_indices: state.selectedIndices,
+        id: reqProposalId,
+        action_indices: reqIndices,
         idempotencyKey: prevKey,
       }).unwrap();
+      if (
+        reqSeq !== previewSeqRef.current ||
+        reqProposalId !== latestProposalIdRef.current ||
+        JSON.stringify(reqIndices) !== JSON.stringify(latestSelectedRef.current)
+      ) {
+        return;
+      }
       setPrevKey(crypto.randomUUID());
+      setHasPreviewed(true);
       dispatch({ type: "PREVIEW_SUCCESS", proposal: updated });
     } catch (err) {
+      if (reqSeq !== previewSeqRef.current || reqProposalId !== latestProposalIdRef.current) return;
       dispatch({ type: "GENERATE_ERROR", message: formatAiError(err) });
     }
   }
@@ -100,6 +131,8 @@ export function AiReviewPage() {
     try {
       const updated = await confirmProposal({
         id: state.proposal.id,
+        action_indices: state.selectedIndices,
+        preview_hash: state.proposal.preview_hash ?? "",
         idempotencyKey: confKey,
       }).unwrap();
       setConfKey(crypto.randomUUID());
@@ -136,24 +169,22 @@ export function AiReviewPage() {
     { key: "created_at", header: "Created", render: (p) => formatDateTime(p.created_at) },
   ];
 
+  const formatSnap = (snap: Record<string, unknown> | null | undefined) => {
+    if (!snap) return "—";
+    const loc = snap.location_id ?? "—";
+    const alloc = snap.allocated ?? snap.allocated_qty;
+    const bo = snap.backordered ?? snap.backordered_qty;
+    const allocStr = typeof alloc === "number" ? String(alloc) : "Not available";
+    const boStr = typeof bo === "number" ? String(bo) : "Not available";
+    const rawDate = snap.promised_date ?? snap.promised_ship_date;
+    const dateStr = typeof rawDate === "string" ? formatDateOnly(rawDate) : "Not available";
+    return `Loc ${String(loc)}, Alloc ${allocStr}, BO ${boStr}, ${dateStr}`;
+  };
+
   const previewColumns: Column<AiProposalPreviewItem>[] = [
     { key: "line", header: "Line", render: (r) => `Line #${r.line_id}` },
-    {
-      key: "before",
-      header: "Before",
-      render: (r) =>
-        r.before
-          ? `Loc ${r.before.location_id ?? "—"}, Alloc ${r.before.allocated_qty}, BO ${r.before.backordered_qty}, ${typeof r.before.promised_ship_date === "string" ? formatDateOnly(r.before.promised_ship_date) : "—"}`
-          : "—",
-    },
-    {
-      key: "after",
-      header: "After",
-      render: (r) =>
-        r.after
-          ? `Loc ${r.after.location_id ?? "—"}, Alloc ${r.after.allocated_qty}, BO ${r.after.backordered_qty}, ${typeof r.after.promised_ship_date === "string" ? formatDateOnly(r.after.promised_ship_date) : "—"}`
-          : "—",
-    },
+    { key: "before", header: "Before", render: (r) => formatSnap(r.before) },
+    { key: "after", header: "After", render: (r) => formatSnap(r.after) },
   ];
 
   const proposals = proposalsQuery.data ?? [];
@@ -179,9 +210,60 @@ export function AiReviewPage() {
           } as const);
 
   return (
-    <section>
-      <h1>AI Review</h1>
-      <form onSubmit={handleGenerate} style={{ marginBottom: "1.5rem" }}>
+    <section className={styles.page}>
+      <header className={styles.hero}>
+        <div className={styles.eyebrow}>DEEPFABRIC INTELLIGENCE</div>
+        <h1 className={styles.title}>AI Planning Studio</h1>
+        <p className={styles.subtitle}>
+          From natural language to operational decisions. Powered by AI. Controlled by you.
+        </p>
+      </header>
+
+      <div className={styles.stepper} aria-label="Workflow steps">
+        <span
+          className={`${styles.stepItem} ${
+            state.status === "idle" || state.status === "generating"
+              ? styles.stepActive
+              : styles.stepDone
+          }`}
+        >
+          1. Generate
+        </span>
+        <span className={styles.stepLine} />
+        <span
+          className={`${styles.stepItem} ${
+            state.status === "preview"
+              ? styles.stepActive
+              : state.status === "applied" || state.status === "confirming"
+                ? styles.stepDone
+                : ""
+          }`}
+        >
+          2. Review
+        </span>
+        <span className={styles.stepLine} />
+        <span
+          className={`${styles.stepItem} ${
+            state.proposal?.preview
+              ? state.status === "applied"
+                ? styles.stepDone
+                : styles.stepActive
+              : ""
+          }`}
+        >
+          3. Preview
+        </span>
+        <span className={styles.stepLine} />
+        <span className={`${styles.stepItem} ${state.status === "applied" ? styles.stepDone : ""}`}>
+          4. Confirm
+        </span>
+      </div>
+
+      <form onSubmit={handleGenerate} className={styles.inputCard}>
+        <div className={styles.inputHeader}>What would you like to change?</div>
+        <div className={styles.inputSub}>
+          Describe an inventory, receipt or order-related operation in your own words.
+        </div>
         <FormField
           label={`Planner Note (${note.length}/2000)`}
           id="ai-note-input"
@@ -189,8 +271,10 @@ export function AiReviewPage() {
         >
           <textarea
             id="ai-note-input"
+            className={styles.textarea}
             rows={4}
             maxLength={2000}
+            placeholder="For example, delay receipt R-102 by 3 days and arrange a partial shipment for order O-2001..."
             value={note}
             onChange={(e) => {
               setNote(e.target.value);
@@ -200,17 +284,75 @@ export function AiReviewPage() {
             style={{ width: "100%" }}
           />
         </FormField>
-        <div style={{ marginTop: "0.75rem", display: "flex", gap: "0.5rem" }}>
-          <button type="submit" disabled={state.status === "generating"}>
-            {state.status === "generating" ? "Generating..." : "Generate Proposal"}
-          </button>
-          {state.status !== "idle" && (
-            <button type="button" onClick={() => dispatch({ type: "RESET" })}>
-              Clear
+        <div className={styles.inputFooter}>
+          <span className={styles.charCount}>{note.length}/2000 characters</span>
+          <div className={styles.inputBtns}>
+            {(note.length > 0 || state.status !== "idle") && (
+              <button
+                type="button"
+                className={styles.clearBtn}
+                onClick={() => {
+                  setNote("");
+                  setNoteTouched(false);
+                  dispatch({ type: "RESET" });
+                }}
+              >
+                Clear
+              </button>
+            )}
+            <button
+              type="submit"
+              className={styles.generateBtn}
+              disabled={state.status === "generating"}
+            >
+              {state.status === "generating" ? "Generating..." : "✦ Generate Proposal"}
             </button>
-          )}
+          </div>
         </div>
       </form>
+
+      <div>
+        <div style={{ fontSize: "0.86rem", fontWeight: 600, marginBottom: "0.5rem" }}>
+          Try a planning instruction
+        </div>
+        <div className={styles.exampleGrid}>
+          {[
+            {
+              title: "Delay a receipt",
+              sub: "Update incoming supply",
+              prompt: "Delay receipt R-102 by 3 days",
+            },
+            {
+              title: "Expedite supply",
+              sub: "Improve fulfillment dates",
+              prompt: "Expedite receipt R-101 by 2 days",
+            },
+            {
+              title: "Reassign an order",
+              sub: "Explore alternative warehouses",
+              prompt: "Move order O-5002 to NJ",
+            },
+            {
+              title: "Partial shipment",
+              sub: "Fulfill available quantities",
+              prompt: "Arrange a partial shipment for order O-2001",
+            },
+          ].map((ex) => (
+            <button
+              key={ex.title}
+              type="button"
+              className={styles.exampleCard}
+              onClick={() => {
+                setNote(ex.prompt);
+                setGenKey(crypto.randomUUID());
+              }}
+            >
+              <div className={styles.exampleTitle}>{ex.title}</div>
+              <div className={styles.exampleSub}>{ex.sub}</div>
+            </button>
+          ))}
+        </div>
+      </div>
 
       {state.errorMessage && (
         <div role="alert" style={{ marginBottom: "1rem", color: "var(--color-danger, #b91c1c)" }}>
@@ -233,32 +375,58 @@ export function AiReviewPage() {
       {state.proposal && (state.status === "preview" || state.status === "confirming") && (
         <div style={{ marginBottom: "1.5rem" }}>
           <h2>Proposal #{state.proposal.id}</h2>
-          <ul style={{ listStyle: "none", padding: 0 }}>
+          <div style={{ marginBottom: "0.75rem" }}>
             {state.proposal.actions.map((act: AiProposalAction, idx: number) => (
-              <li key={idx} style={{ marginBottom: "0.5rem" }}>
-                <label style={{ display: "flex", gap: "0.5rem", alignItems: "flex-start" }}>
-                  <input
-                    type="checkbox"
-                    disabled={!act.applicable || state.status === "confirming"}
-                    checked={state.selectedIndices.includes(idx)}
-                    onChange={() => dispatch({ type: "TOGGLE_ACTION", index: idx })}
-                  />
-                  <span>
-                    <strong>{act.type}</strong>{" "}
-                    {act.order_number ? `Order ${act.order_number} ` : ""}
-                    {act.receipt_code ? `Receipt ${act.receipt_code} ` : ""}
-                    {act.location_code ? `→ ${act.location_code} ` : ""}
-                    (conf {Math.round(act.confidence * 100)}%): {act.explanation}
-                    {!act.applicable && <span> — Not applicable</span>}
+              <div key={idx} className={styles.actionCard}>
+                <label className={styles.actionHeader}>
+                  <span style={{ display: "flex", gap: "0.6rem", alignItems: "flex-start" }}>
+                    <input
+                      type="checkbox"
+                      disabled={!act.applicable || state.status === "confirming"}
+                      checked={state.selectedIndices.includes(idx)}
+                      onChange={() => {
+                        previewSeqRef.current += 1;
+                        setPrevKey(crypto.randomUUID());
+                        setHasPreviewed(false);
+                        dispatch({ type: "TOGGLE_ACTION", index: idx });
+                      }}
+                    />
+                    <span>
+                      <div className={styles.actionTitle}>
+                        {ACTION_TITLES[act.type] ?? act.type}
+                      </div>
+                      <div className={styles.actionReason}>
+                        {act.order_number ? `Order ${act.order_number} · ` : ""}
+                        {act.receipt_code ? `Receipt ${act.receipt_code} · ` : ""}
+                        {act.location_code ? `Location ${act.location_code} · ` : ""}
+                        {Math.round(act.confidence * 100)}% confidence
+                      </div>
+                      <div style={{ fontSize: "0.9rem", marginTop: "0.35rem" }}>
+                        {act.explanation}
+                      </div>
+                      {!act.applicable && (
+                        <div
+                          style={{
+                            fontSize: "0.85rem",
+                            color: "var(--color-danger)",
+                            marginTop: "0.25rem",
+                          }}
+                        >
+                          Not applicable
+                          {act.reason_unapplicable ? `: ${act.reason_unapplicable}` : ""}
+                        </div>
+                      )}
+                    </span>
                   </span>
                 </label>
-              </li>
+              </div>
             ))}
-          </ul>
+          </div>
 
-          <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem" }}>
+          <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", marginBottom: "1rem" }}>
             <button
               type="button"
+              className={styles.generateBtn}
               onClick={handlePreview}
               disabled={state.status === "confirming" || state.selectedIndices.length === 0}
             >
@@ -266,22 +434,35 @@ export function AiReviewPage() {
             </button>
             <button
               type="button"
+              className={styles.generateBtn}
               onClick={handleConfirm}
-              disabled={state.status === "confirming" || state.selectedIndices.length === 0}
+              disabled={
+                state.status === "confirming" ||
+                state.selectedIndices.length === 0 ||
+                !hasPreviewed
+              }
             >
               {state.status === "confirming" ? "Confirming..." : "Confirm"}
             </button>
-            <button type="button" onClick={handleReject} disabled={state.status === "confirming"}>
+            <button
+              type="button"
+              className={styles.clearBtn}
+              onClick={handleReject}
+              disabled={state.status === "confirming"}
+            >
               Reject
             </button>
           </div>
 
-          {state.proposal.preview.length > 0 && (
-            <DataTable<AiProposalPreviewItem>
-              columns={previewColumns}
-              rows={state.proposal.preview}
-              getRowKey={(r) => r.line_id}
-            />
+          {state.proposal.preview && state.proposal.preview.length > 0 && (
+            <div className={styles.previewCard}>
+              <h3 style={{ margin: "0 0 0.75rem" }}>Operational Impact Preview</h3>
+              <DataTable<AiProposalPreviewItem>
+                columns={previewColumns}
+                rows={state.proposal.preview}
+                getRowKey={(r) => r.line_id}
+              />
+            </div>
           )}
         </div>
       )}

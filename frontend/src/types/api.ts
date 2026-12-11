@@ -213,6 +213,18 @@ export interface ExceptionSummaryActiveException {
   message: string;
 }
 
+export interface StructuredRecommendation {
+  title: string;
+  explanation: string;
+  expected_benefit: string;
+  limitations: string;
+  category: "EXECUTABLE" | "NEEDS_INFO" | "ADVISORY_ONLY" | "UNAVAILABLE";
+  action_type: string | null;
+  params: Record<string, unknown>;
+  missing_fields: string[];
+  unavailable_reason: string | null;
+}
+
 export interface ExceptionSummary {
   what_happened: string;
   current_plan: string;
@@ -220,6 +232,7 @@ export interface ExceptionSummary {
   header?: ExceptionSummaryHeader;
   fulfillment_lines?: ExceptionSummaryLine[];
   active_exceptions?: ExceptionSummaryActiveException[];
+  recommendations?: StructuredRecommendation[];
 }
 
 export interface AuditLogItem {
@@ -270,6 +283,7 @@ export interface AiProposal {
   selected_indices: number[];
   entity_versions: Record<string, number>;
   preview: AiProposalPreviewItem[];
+  preview_hash?: string;
   created_by: string;
   created_at: string;
   decided_by: string | null;
