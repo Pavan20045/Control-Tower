@@ -1,6 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.db_identifiers import identifier_matches
 from app.models.catalog import Location, Sku, SkuLock
 
 
@@ -17,7 +18,9 @@ class SkuRepository:
         return self.db.get(Sku, sku_id)
 
     def get_by_code(self, sku_code: str) -> Sku | None:
-        return self.db.scalar(select(Sku).where(Sku.sku_code == sku_code))
+        return self.db.scalar(
+            select(Sku).where(identifier_matches(self.db, Sku.sku_code, sku_code))
+        )
 
     def create(
         self,
@@ -52,7 +55,9 @@ class LocationRepository:
         return self.db.get(Location, location_id)
 
     def get_by_code(self, code: str) -> Location | None:
-        return self.db.scalar(select(Location).where(Location.code == code))
+        return self.db.scalar(
+            select(Location).where(identifier_matches(self.db, Location.code, code))
+        )
 
     def create(self, code: str, name: str, timezone: str) -> Location:
         loc = Location(code=code, name=name, timezone=timezone)

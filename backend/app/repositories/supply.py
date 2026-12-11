@@ -3,6 +3,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.db_identifiers import identifier_matches
 from app.models.catalog import SkuLock
 from app.models.supply import (
     InventoryBalance,
@@ -100,7 +101,9 @@ class ReceiptRepository:
         return self.db.get(Receipt, receipt_id)
 
     def get_by_code(self, receipt_code: str) -> Receipt | None:
-        return self.db.scalar(select(Receipt).where(Receipt.receipt_code == receipt_code))
+        return self.db.scalar(
+            select(Receipt).where(identifier_matches(self.db, Receipt.receipt_code, receipt_code))
+        )
 
     def create(
         self,

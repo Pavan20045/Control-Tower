@@ -96,7 +96,9 @@ def register_error_handlers(app: FastAPI) -> None:
         orig = getattr(exc, "orig", None)
         errno = orig.args[0] if orig is not None and getattr(orig, "args", None) else None
 
-        if errno == 1062:
+        sqlstate = getattr(orig, "sqlstate", None)
+
+        if errno == 1062 or sqlstate == "23505":
             return JSONResponse(
                 status_code=409,
                 content={
@@ -108,7 +110,7 @@ def register_error_handlers(app: FastAPI) -> None:
                     }
                 },
             )
-        if errno == 1452:
+        if errno == 1452 or sqlstate == "23503":
             return JSONResponse(
                 status_code=422,
                 content={

@@ -3,6 +3,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.db_identifiers import identifier_matches
 from app.models.idempotency import IdempotencyKey
 
 
@@ -14,8 +15,8 @@ class IdempotencyRepository:
 
     def get(self, key: str, endpoint: str) -> IdempotencyKey | None:
         stmt = select(IdempotencyKey).where(
-            IdempotencyKey.idempotency_key == key,
-            IdempotencyKey.endpoint == endpoint,
+            identifier_matches(self.db, IdempotencyKey.idempotency_key, key),
+            identifier_matches(self.db, IdempotencyKey.endpoint, endpoint),
         )
         return self.db.scalar(stmt)
 

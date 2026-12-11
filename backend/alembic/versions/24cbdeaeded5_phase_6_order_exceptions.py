@@ -48,4 +48,8 @@ def downgrade() -> None:
     op.drop_index('idx_exc_sku', table_name='order_exceptions')
     op.drop_index('idx_exc_order', table_name='order_exceptions')
     op.drop_table('order_exceptions')
+    bind = op.get_bind()
+    if bind.dialect.name == "postgresql":
+        sa.Enum(name="exception_type").drop(bind, checkfirst=False)
+        sa.Enum(name="exception_severity").drop(bind, checkfirst=False)
     # ### end Alembic commands ###

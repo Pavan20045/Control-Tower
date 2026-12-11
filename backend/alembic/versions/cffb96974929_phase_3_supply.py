@@ -96,4 +96,8 @@ def downgrade() -> None:
     op.drop_index('idx_balance_sku', table_name='inventory_balances')
     op.drop_index('idx_balance_loc', table_name='inventory_balances')
     op.drop_table('inventory_balances')
+    bind = op.get_bind()
+    if bind.dialect.name == "postgresql":
+        sa.Enum(name="inventory_tx_type").drop(bind, checkfirst=False)
+        sa.Enum(name="receipt_status").drop(bind, checkfirst=False)
     # ### end Alembic commands ###

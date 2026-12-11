@@ -1,6 +1,6 @@
 from datetime import datetime, time, timedelta, timezone
 
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -9,6 +9,7 @@ from app.core.clock import today_utc
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.database import engine as default_engine
+from app.core.db_reset import reset_application_tables
 from app.models.orders import Order, OrderLine, Priority
 from app.schemas.actions import OverridePromisedDateRequest
 from app.schemas.catalog import LocationCreate, SkuCreate
@@ -41,15 +42,9 @@ def _eta_dt(days_offset: int) -> datetime:
 
 
 def reset_database(db: Session, engine: Engine) -> None:
-    """Truncate all tables except alembic_version."""
+    """Reset only application tables, not the migration version table."""
     db.rollback()
-    with engine.begin() as conn:
-        conn.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
-        tables = conn.execute(text("SHOW TABLES")).scalars().all()
-        for table in tables:
-            if table != "alembic_version":
-                conn.execute(text(f"TRUNCATE TABLE `{table}`"))
-        conn.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
+    reset_application_tables(engine)
 
 
 def seed_database(db: Session, engine: Engine) -> None:
