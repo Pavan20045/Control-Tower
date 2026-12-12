@@ -1,9 +1,9 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useDispatch } from "react-redux";
 import { apiBaseUrl } from "../../app/apiConfig";
 import { baseApi } from "../../app/baseApi";
 import { setVerifiedRole } from "./authSlice";
-import { rememberReviewerCredential } from "./reviewerSession";
+import { rememberReviewerCredential, reviewerCredential } from "./reviewerSession";
 import styles from "./ReviewerGate.module.css";
 
 type Props = { children: (onSignOut?: () => void) => ReactNode };
@@ -11,8 +11,47 @@ type Props = { children: (onSignOut?: () => void) => ReactNode };
 export function ReviewerGate({ children }: Props) {
   const dispatch = useDispatch();
   const [signedIn, setSignedIn] = useState(false);
+  const [checking, setChecking] = useState(() => !import.meta.env.DEV && Boolean(reviewerCredential()));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (import.meta.env.DEV) return;
+    const saved = reviewerCredential();
+    if (!saved) {
+      setChecking(false);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const response = await fetch(apiBaseUrl + "/me", {
+          headers: { Authorization: "Bearer " + saved },
+          cache: "no-store",
+          credentials: "omit",
+          redirect: "error",
+        });
+        if (!response.ok) throw new Error("Session expired");
+        const { role } = await response.json();
+        if (role !== "support" && role !== "planner") throw new Error("Invalid role");
+        if (!cancelled) {
+          dispatch(setVerifiedRole(role));
+          setSignedIn(true);
+        }
+      } catch {
+        rememberReviewerCredential(null);
+        if (!cancelled) {
+          dispatch(baseApi.util.resetApiState());
+          setSignedIn(false);
+        }
+      } finally {
+        if (!cancelled) setChecking(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [dispatch]);
 
   async function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -48,6 +87,13 @@ export function ReviewerGate({ children }: Props) {
   }
 
   if (import.meta.env.DEV) return children();
+  if (checking) {
+    return (
+      <main className={styles.page}>
+        <p>Verifying session...</p>
+      </main>
+    );
+  }
   if (signedIn) {
     return children(() => {
       rememberReviewerCredential(null);
