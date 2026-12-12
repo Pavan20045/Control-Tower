@@ -9,6 +9,7 @@ import {
 } from "../features/catalog/catalogApi";
 import { useGetExceptionsQuery } from "../features/exceptions/exceptionsApi";
 import { useGetInventoryQuery, useGetReceiptsQuery } from "../features/supply/supplyApi";
+import { Dialog } from "../components/Dialog";
 import { FormField } from "../components/FormField";
 import { Select } from "../components/Select";
 import { ViewState } from "../components/ViewState";
@@ -31,6 +32,7 @@ export function SkusPage() {
 
   const [skuCode, setSkuCode] = useState("");
   const [name, setName] = useState("");
+  const [uom, setUom] = useState("");
   const [leadTime, setLeadTime] = useState("0");
   const [touched, setTouched] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -53,11 +55,13 @@ export function SkusPage() {
       await createSku({
         sku_code: skuCode.trim(),
         name: name.trim(),
+        uom: uom.trim() || undefined,
         lead_time_days: leadNum,
         idempotencyKey,
       }).unwrap();
       setSkuCode("");
       setName("");
+      setUom("");
       setLeadTime("0");
       setTouched(false);
       setIdempotencyKey(crypto.randomUUID());
@@ -154,17 +158,9 @@ export function SkusPage() {
         </div>
       </div>
 
-      {role === "planner" && createOpen && (
-        <div className={styles.card}>
-          <div
-            style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.75rem" }}
-          >
-            <h2 style={{ margin: 0, fontSize: "1.1rem" }}>Create SKU</h2>
-            <button type="button" onClick={() => setCreateOpen(false)}>
-              Close
-            </button>
-          </div>
-          <form onSubmit={handleCreate} style={{ display: "grid", gap: "0.75rem", maxWidth: 580 }}>
+      {role === "planner" && (
+        <Dialog open={createOpen} onClose={() => setCreateOpen(false)} title="Create SKU">
+          <form onSubmit={handleCreate} style={{ display: "grid", gap: "0.75rem" }}>
             <FormField label="SKU Code" id="sku-code" error={codeError}>
               <input
                 id="sku-code"
@@ -187,6 +183,17 @@ export function SkusPage() {
                 onBlur={() => setTouched(true)}
               />
             </FormField>
+            <FormField label="Unit of Measure (optional)" id="sku-uom">
+              <input
+                id="sku-uom"
+                value={uom}
+                placeholder="e.g. each, box, kg"
+                onChange={(e) => {
+                  setUom(e.target.value);
+                  setIdempotencyKey(crypto.randomUUID());
+                }}
+              />
+            </FormField>
             <FormField label="Lead Time (days)" id="sku-lead" error={leadError}>
               <input
                 id="sku-lead"
@@ -207,6 +214,7 @@ export function SkusPage() {
                 onClick={() => {
                   setSkuCode("");
                   setName("");
+                  setUom("");
                   setLeadTime("0");
                   setTouched(false);
                   setFormError(null);
@@ -220,7 +228,7 @@ export function SkusPage() {
               </button>
             </div>
           </form>
-        </div>
+        </Dialog>
       )}
 
       {skusQuery.isLoading && <ViewState state={{ status: "loading" }} />}

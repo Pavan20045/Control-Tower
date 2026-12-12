@@ -658,3 +658,28 @@ def test_bug040_delete_unshipped_line_completes_partially_shipped_order(
     assert after["status"] == "SHIPPED"
     inv = client.get(f"/api/v1/inventory?sku_id={sku_a}&location_id={loc_id}", headers=PLANNER)
     assert inv.json()[0]["on_hand_qty"] == 6
+
+
+def test_patch_requested_ship_date_refreshes_exceptions(client: TestClient) -> None:
+    sku_id, _ = _setup_sku_loc_oh(client, 10)
+    o = _create_order(client, "ORD-REQDATE", sku_id, 5)
+    client.post(
+        f"/api/v1/orders/{o['id']}/confirm",
+        json={"version": 1},
+        headers={**PLANNER, "Idempotency-Key": "creqdate"},
+    )
+    d1 = client.get(f"/api/v1/orders/{o['id']}", headers=PLANNER).json()
+    assert not any(ex["exception_type"] == "LATE_PROMISE" for ex in d1["exceptions"])
+
+    # Patch requested_ship_date to an earlier date than promised_ship_date -> LATE_PROMISE opens
+    r_patch = client.patch(
+        f"/api/v1/orders/{o['id']}",
+        json={"version": d1["version"], "requested_ship_date": "2020-01-01"},
+        headers=PLANNER,
+    )
+    assert r_patch.status_code == 200
+    d2 = client.get(f"/api/v1/orders/{o['id']}", headers=PLANNER).json()
+    assert any(
+        ex["exception_type"] == "LATE_PROMISE" and ex["status"] == "OPEN"
+        for ex in d2["exceptions"]
+    )

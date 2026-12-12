@@ -78,3 +78,15 @@ describe("AuditLogPage", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("SkusPage UOM field", () => {
+  it("renders optional Unit of Measure input in Create SKU dialog", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<SkusPage />);
+    await user.click(screen.getByRole("button", { name: /\+ Add SKU/i }));
+    const uomInput = screen.getByLabelText(/Unit of Measure/i);
+    expect(uomInput).toBeInTheDocument();
+    await user.type(uomInput, "box");
+    expect(uomInput).toHaveValue("box");
+  });
+});
