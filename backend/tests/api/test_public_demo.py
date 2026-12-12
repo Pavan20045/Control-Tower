@@ -53,6 +53,20 @@ def test_public_demo_is_explicit_and_read_only(
             assert c.post("/api/v1" + endpoint, json={"message": "test"}).status_code == 401
 
         assert c.get("/api/v1/orders/1/communications", headers=support).status_code == 200
+        for flag in (True, False):
+            monkeypatch.setattr(settings, "public_demo_read_only", flag)
+            assert (
+                c.post(
+                    "/api/v1/orders/1/communications",
+                    headers=support,
+                    json={
+                        "message": "A synthetic example that must not be saved by hosted Support."
+                    },
+                ).status_code
+                == 403
+            )
+        monkeypatch.setattr(settings, "public_demo_read_only", True)
+
         assert c.post("/api/v1/ai/shortage-insights", headers=support).status_code == 200
         assert c.post("/api/v1/orders", headers=support, json={}).status_code == 403
         assert c.post("/api/v1/orders", json={}).status_code == 401

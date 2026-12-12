@@ -8,9 +8,9 @@ A standalone web application for promising ship dates accurately, monitoring ful
 
 **Optional hosted demo (synthetic data):** [Open the demo](https://deepfabric-control-tower.onrender.com) · [Backend health](https://deepfabric-control-tower-api.onrender.com/api/v1/health).
 
-The hosted demo opens without a code and every module stays visible. Use **Reviewer sign-in** when a page or action needs your separate Planner or Support credential. Only synthetic data belongs on the hosted demo. Keep credentials out of links and public documents. If the free API is waking up, give it a moment to load. Do not confirm changes on the shared demo unless you intend to change its state.
+The hosted demo opens without a code and every module stays visible. Use **Reviewer sign-in** when a page or action needs your separate Planner or Support credential. Only synthetic data belongs on the hosted demo. Support can view communication history and generate or copy drafts; saving a draft on the hosted demo requires Planner access. Keep credentials out of links and public documents. If the free API is waking up, give it a moment to load. Do not confirm changes on the shared demo unless you intend to change its state.
 
-Supabase PostgreSQL is an additional hosting option, not a replacement for the assignment's MySQL path. The live demo and public default branch do not yet include the local procurement and two newer AI capabilities described below. The [hosted deployment runbook](docs/RENDER_HOSTED_DEMO.md) covers Render, TLS, separate database roles, and guarded sample import. The development seed resets local application tables; never run it against the hosted database. Free hosting may start slowly after inactivity, and a live free-tier AI provider may throttle requests. Local mock AI remains the deterministic reviewer fallback.
+Supabase PostgreSQL is an additional hosting option, not a replacement for the assignment's MySQL path. The [hosted deployment runbook](docs/RENDER_HOSTED_DEMO.md) covers Render, TLS, separate database roles, and guarded sample import. The development seed resets local application tables; never run it against the hosted database. Free hosting may start slowly after inactivity, and a live free-tier AI provider may throttle requests. Local mock AI remains the deterministic reviewer fallback.
 
 ## Features
 
@@ -28,7 +28,7 @@ Supabase PostgreSQL is an additional hosting option, not a replacement for the a
   - **SKU Shortage Insights**: Review affected SKUs, uncovered quantities, and suggested next steps. Insights are advisory and do not execute operational actions.
 - **Frontend**: React + TypeScript (strict) + Redux Toolkit (RTK Query) + Vite: Orders List (`/orders`), Order Detail (`/orders/:id`), Supply, Dashboard, SKUs, Locations, Exceptions, AI Planning Studio, Audit Logs, and Procurement.
 
-**Implemented locally as stretch features:** Procurement, Customer Communication Draft, and SKU Shortage Insights. These working-tree features are not part of the current public hosted build.
+**Implemented stretch features:** Procurement, Customer Communication Draft, and SKU Shortage Insights are part of the hosted release.
 
 ---
 
@@ -169,7 +169,7 @@ cd frontend && npm run lint && npm run format:check && npm test && npm run build
 | `purchase_order_lines` | PO line items with `ordered_qty`, `expected_arrival_time`, and `receipt_id` |
 | `order_communications` | Saved subject, message and communication metadata linked to an order |
 
-Migrations use **Alembic** (`alembic upgrade head`). The current working tree adds procurement at `f687c3d2319e` and order communications at `546766cdc4f5`. These migrations and the matching runtime grants must be released together before the hosted deployment can use those tables. **MySQL 8** is the primary target; PostgreSQL is optional.
+Migrations use **Alembic** (`alembic upgrade head`). The schema adds procurement at `f687c3d2319e` and order communications at `546766cdc4f5`. Both revisions and their runtime grants are applied in the hosted demo. **MySQL 8** is the primary target; PostgreSQL is optional.
 
 ---
 
@@ -196,7 +196,7 @@ Migrations use **Alembic** (`alembic upgrade head`). The current working tree ad
 |---|---|---|
 | Planner note to proposed action | Requests typed JSON, resolves order/receipt/SKU references against the database, and validates supported action parameters. | Preview runs in a rolled-back savepoint. Confirm checks selected actions, entity versions, and preview hash. Generation and preview alone do not apply an action. |
 | Exception summary | Uses order, supply allocation and exception context to explain the current plan and suggest next steps. | Advisory output. Any operational change requires a separate authorized planner action. |
-| Customer communication draft | Uses order and line details to draft an update. Review shipment timing, location, risks, alternatives and next-update time yourself: the draft context does not consistently supply all those facts. | Generate, edit, regenerate, copy, or explicitly save to order history. No email or external message is sent. The local implementation permits signed-in Support users to save communications, even though they cannot run operational planner actions. |
+| Customer communication draft | Uses order and line details to draft an update. Review shipment timing, location, risks, alternatives and next-update time yourself: the draft context does not consistently supply all those facts. | Generate, edit, regenerate, copy, or explicitly save to order history. No email or external message is sent. Local Support can save communications. On the shared hosted demo, Support can draft, copy and read history; only Planner can save. |
 | SKU shortage insights | Computes results from active demand and current line plans. Direct stock and receipt grounding is incomplete; cross-check recommendations against the Supply screens. | Advisory only; generation does not adjust stock, orders, or receipts. |
 
 Prompt and schema references: [AI design](docs/AI_DESIGN.md), [AI schemas](backend/app/schemas/ai.py), [proposal service](backend/app/services/ai_proposals.py), and [summary and draft services](backend/app/services/ai_summary.py). The original AI flows use a retry policy, rate limit and circuit breaker. Successful calls for the two newer features are distinguishable by prompt version in AI interactions, but do not yet have separate interaction types. Do not assume every failed provider call is logged.

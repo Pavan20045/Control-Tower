@@ -10,6 +10,7 @@ from app.core.auth import (
     User,
     get_current_user,
     get_demo_reader,
+    require_communication_writer,
     require_planner,
 )
 from app.core.database import get_db
@@ -309,7 +310,7 @@ def save_order_communication(
     order_id: int,
     payload: "OrderCommunicationCreate",
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(require_communication_writer)],
 ) -> dict[str, object]:
     from app.core.errors import NotFoundError
     from app.models.orders import Order, OrderCommunication

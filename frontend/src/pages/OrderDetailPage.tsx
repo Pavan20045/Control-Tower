@@ -593,24 +593,30 @@ export function OrderDetailPage() {
             >
               {commCopied ? "Copied" : "Copy"}
             </button>
-            <button
-              type="button"
-              disabled={savingComm || !commDraft.trim()}
-              onClick={async () => {
-                setCommErr(null);
-                try {
-                  await saveCommunication({
-                    orderId: order.id,
-                    message: commDraft.trim(),
-                  }).unwrap();
-                  setCommOpen(false);
-                } catch (err) {
-                  setCommErr(parseApiError(err).message);
-                }
-              }}
-            >
-              {savingComm ? "Saving..." : "Save Message"}
-            </button>
+            {isPlanner || import.meta.env.DEV ? (
+              <button
+                type="button"
+                disabled={savingComm || !commDraft.trim()}
+                onClick={async () => {
+                  setCommErr(null);
+                  try {
+                    await saveCommunication({
+                      orderId: order.id,
+                      message: commDraft.trim(),
+                    }).unwrap();
+                    setCommOpen(false);
+                  } catch (err) {
+                    setCommErr(parseApiError(err).message);
+                  }
+                }}
+              >
+                {savingComm ? "Saving..." : "Save Message"}
+              </button>
+            ) : (
+              <span>
+                Support can copy drafts. Planner access is required to save to order history.
+              </span>
+            )}
             <button type="button" onClick={() => setCommOpen(false)}>
               Cancel
             </button>
