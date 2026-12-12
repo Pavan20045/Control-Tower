@@ -59,6 +59,40 @@ export const aiApi = baseApi.injectEndpoints({
   }),
 });
 
+export interface ShortageInsightItem {
+  sku_id: number;
+  sku_code: string;
+  sku_name: string;
+  shortage_qty: number;
+  projected_shortage_date: string | null;
+  risk_level: string;
+  causes: string[];
+  affected_warehouses: string[];
+  affected_orders: string[];
+  recommended_actions: string[];
+}
+
+export interface ShortageInsightsResponse {
+  insights: ShortageInsightItem[];
+  advisory_only: boolean;
+}
+
+export const shortageInsightsApi = aiApi.injectEndpoints({
+  endpoints: (build) => ({
+    generateShortageInsights: build.mutation<ShortageInsightsResponse, number | void>({
+      query: (skuId) => ({
+        url:
+          typeof skuId === "number"
+            ? `/ai/shortage-insights?sku_id=${skuId}`
+            : "/ai/shortage-insights",
+        method: "POST",
+      }),
+    }),
+  }),
+});
+
+export const { useGenerateShortageInsightsMutation } = shortageInsightsApi;
+
 export const {
   useGetProposalsQuery,
   useCreateProposalMutation,

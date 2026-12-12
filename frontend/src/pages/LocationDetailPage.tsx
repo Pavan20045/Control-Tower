@@ -227,7 +227,9 @@ export function LocationDetailPage() {
                               <td style={{ padding: "0.4rem" }}>
                                 <Link to={`/skus/${r.sku_id}`}>{skuLabel(r.sku_id)}</Link>
                               </td>
-                              <td style={{ textAlign: "right", padding: "0.4rem", fontWeight: 600 }}>
+                              <td
+                                style={{ textAlign: "right", padding: "0.4rem", fontWeight: 600 }}
+                              >
                                 {r.on_hand_qty}
                               </td>
                               <td style={{ padding: "0.4rem" }}>{formatDateOnly(r.updated_at)}</td>

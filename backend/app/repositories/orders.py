@@ -1,6 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.db_identifiers import identifier_matches
 from app.models.orders import Allocation, LinePlan, Order, OrderLine, Shipment
 
 
@@ -32,7 +33,9 @@ class OrderRepository:
         )
 
     def get_by_number(self, order_number: str) -> Order | None:
-        return self.db.scalar(select(Order).where(Order.order_number == order_number))
+        return self.db.scalar(
+            select(Order).where(identifier_matches(self.db, Order.order_number, order_number))
+        )
 
     def get_lines(self, order_id: int, active_only: bool = False) -> list[OrderLine]:
         stmt = select(OrderLine).where(OrderLine.order_id == order_id)

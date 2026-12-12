@@ -1,29 +1,40 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.core.config import Settings, settings
 from app.core.errors import register_error_handlers
 from app.core.logging import RequestIdMiddleware
-from app.routers import ai, exceptions, health, locations, orders, skus, supply
+from app.routers import ai, auth, exceptions, health, locations, orders, procurement, skus, supply
 
-app = FastAPI(
-    title="Supply Chain Order Promising & Inventory Control Tower",
-    version="0.1.0",
-)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-app.add_middleware(RequestIdMiddleware)
-register_error_handlers(app)
+def create_app(config: Settings = settings) -> FastAPI:
+    config.validate_reviewer_credentials()
+    app = FastAPI(
+        title="Supply Chain Order Promising & Inventory Control Tower",
+        version="0.1.0",
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=config.allowed_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+    )
+    app.add_middleware(RequestIdMiddleware)
+    register_error_handlers(app)
+    for router in (
+        health.router,
+        auth.router,
+        skus.router,
+        locations.router,
+        supply.router,
+        procurement.router,
+        orders.router,
+        exceptions.router,
+        ai.router,
+    ):
+        app.include_router(router, prefix="/api/v1")
+    return app
 
-app.include_router(health.router, prefix="/api/v1")
-app.include_router(skus.router, prefix="/api/v1")
-app.include_router(locations.router, prefix="/api/v1")
-app.include_router(supply.router, prefix="/api/v1")
-app.include_router(orders.router, prefix="/api/v1")
-app.include_router(exceptions.router, prefix="/api/v1")
-app.include_router(ai.router, prefix="/api/v1")
+
+app = create_app()

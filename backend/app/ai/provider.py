@@ -40,7 +40,10 @@ class MockAIProvider:
                     "receipt_code": None,
                     "days": None,
                     "confidence": 0.4,
-                    "explanation": "Clarification needed: ambiguous receipt reference — specify which receipt code to update.",
+                    "explanation": (
+                        "Clarification needed: ambiguous receipt reference — "
+                        "specify which receipt code to update."
+                    ),
                 }
             )
             return json.dumps({"actions": actions})
@@ -103,7 +106,10 @@ class MockAIProvider:
                     "receipt_code": None,
                     "days": None,
                     "confidence": 0.5,
-                    "explanation": "Clarification needed: specify the receipt code and number of days to delay.",
+                    "explanation": (
+                        "Clarification needed: specify the receipt code and "
+                        "number of days to delay."
+                    ),
                 }
             )
         elif not actions and re.search(r"\bexpedite\b", note, re.IGNORECASE):
@@ -113,7 +119,10 @@ class MockAIProvider:
                     "receipt_code": None,
                     "days": None,
                     "confidence": 0.5,
-                    "explanation": "Clarification needed: specify the receipt code and number of days to expedite.",
+                    "explanation": (
+                        "Clarification needed: specify the receipt code and "
+                        "number of days to expedite."
+                    ),
                 }
             )
         return json.dumps({"actions": actions})

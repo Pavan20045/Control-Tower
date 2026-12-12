@@ -9,9 +9,12 @@ import {
 } from "../features/catalog/catalogApi";
 import { useGetExceptionsQuery } from "../features/exceptions/exceptionsApi";
 import { useGetInventoryQuery, useGetReceiptsQuery } from "../features/supply/supplyApi";
+import { Dialog } from "../components/Dialog";
 import { FormField } from "../components/FormField";
+import { Select } from "../components/Select";
 import { ViewState } from "../components/ViewState";
 import { parseApiError } from "../utils/errors";
+import { getTimezoneOptions } from "../utils/format";
 import styles from "./LocationsPage.module.css";
 
 export function LocationsPage() {
@@ -232,54 +235,49 @@ export function LocationsPage() {
           </div>
         </div>
       )}
-      {role === "planner" && createOpen && (
-        <div className={styles.card}>
-          <div className={styles.cardHeader}>
-            <h2 style={{ margin: 0, fontSize: "1.1rem" }}>Create Location</h2>
-            <button type="button" onClick={() => setCreateOpen(false)}>
-              Close
-            </button>
-          </div>
-          <form onSubmit={handleCreate} style={{ display: "grid", gap: "0.75rem", maxWidth: 480 }}>
-          <FormField label="Code" id="loc-code" error={codeError}>
-            <input
-              id="loc-code"
-              value={code}
-              onChange={(e) => {
-                setCode(e.target.value);
-                setIdempotencyKey(crypto.randomUUID());
-              }}
-              onBlur={() => setTouched(true)}
-            />
-          </FormField>
-          <FormField label="Name" id="loc-name" error={nameError}>
-            <input
-              id="loc-name"
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                setIdempotencyKey(crypto.randomUUID());
-              }}
-              onBlur={() => setTouched(true)}
-            />
-          </FormField>
-          <FormField label="Timezone" id="loc-tz" error={tzError}>
-            <input
-              id="loc-tz"
-              value={timezone}
-              onChange={(e) => {
-                setTimezone(e.target.value);
-                setIdempotencyKey(crypto.randomUUID());
-              }}
-              onBlur={() => setTouched(true)}
-            />
-          </FormField>
-          {formError && <p role="alert">{formError}</p>}
+      {role === "planner" && (
+        <Dialog open={createOpen} onClose={() => setCreateOpen(false)} title="Create Location">
+          <form onSubmit={handleCreate} style={{ display: "grid", gap: "0.75rem" }}>
+            <FormField label="Code" id="loc-code" error={codeError}>
+              <input
+                id="loc-code"
+                value={code}
+                onChange={(e) => {
+                  setCode(e.target.value);
+                  setIdempotencyKey(crypto.randomUUID());
+                }}
+                onBlur={() => setTouched(true)}
+              />
+            </FormField>
+            <FormField label="Name" id="loc-name" error={nameError}>
+              <input
+                id="loc-name"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setIdempotencyKey(crypto.randomUUID());
+                }}
+                onBlur={() => setTouched(true)}
+              />
+            </FormField>
+            <FormField label="Timezone" id="loc-tz" error={tzError}>
+              <Select
+                id="loc-tz"
+                searchable
+                value={timezone}
+                options={getTimezoneOptions()}
+                onChange={(val) => {
+                  setTimezone(val);
+                  setIdempotencyKey(crypto.randomUUID());
+                }}
+              />
+            </FormField>
+            {formError && <p role="alert">{formError}</p>}
             <button type="submit" disabled={isCreating}>
               {isCreating ? "Creating..." : "Create Location"}
             </button>
           </form>
-        </div>
+        </Dialog>
       )}
       {locsQuery.isLoading && <ViewState state={{ status: "loading" }} />}
       {locsQuery.isError && (

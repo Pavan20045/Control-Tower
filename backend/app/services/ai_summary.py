@@ -14,7 +14,12 @@ from app.core.errors import BadGatewayError, NotFoundError, UnprocessableError
 from app.models.ai import AiDecision, AiFeature, AiInteraction
 from app.models.exceptions import OrderException
 from app.models.orders import Order
-from app.schemas.ai import ExceptionSummaryResponse
+from app.schemas.ai import (
+    CustomerMessageDraftResponse,
+    ExceptionSummaryResponse,
+    ShortageInsightItem,
+    ShortageInsightsResponse,
+)
 from app.services.ai_summary_context import (
     attach_deterministic_summary_data,
     build_summary_facts,
@@ -127,3 +132,424 @@ def generate_exception_summary(db: Session, order_id: int, user: User) -> Except
             )
         )
         db.commit()
+
+
+CUSTOMER_MESSAGE_SYSTEM_PROMPT = (
+    "You are a supply chain customer communication assistant. "
+    "Using ONLY the provided order, allocation, receipt, and exception facts, "
+    "draft a clear, polite, customer-friendly update explaining shipment quantities, "
+    "promised dates, fulfillment locations, delays, feasible alternatives, and next update time. "
+    "Never invent shipment commitments, dates, or quantities not present in the context. "
+    'Return valid JSON only: {"message": "string"}.'
+)
+
+
+def _build_customer_message_facts(db: Session, order: Order) -> dict[str, Any]:
+    from datetime import timedelta
+
+    from app.core.clock import today_utc
+    from app.models.catalog import Location, Sku
+    from app.models.orders import Allocation, LinePlan, OrderLine
+    from app.models.supply import Receipt
+
+    lines = list(
+        db.scalars(
+            select(OrderLine).where(OrderLine.order_id == order.id).order_by(OrderLine.id.asc())
+        )
+    )
+    open_exceptions = list(
+        db.scalars(
+            select(OrderException).where(
+                OrderException.order_id == order.id, OrderException.resolved_at.is_(None)
+            )
+        )
+    )
+    exc_types = sorted({e.exception_type.value for e in open_exceptions})
+    risk_sentences = [e.message for e in open_exceptions if e.message] or [
+        f"Open exception: {t}" for t in exc_types
+    ]
+
+    line_facts: list[dict[str, Any]] = []
+    receipt_etas: list[str] = []
+    location_codes: set[str] = set()
+    receipt_codes: set[str] = set()
+    has_on_hand = False
+
+    for ln in lines:
+        sku = db.get(Sku, ln.sku_id)
+        plan = db.scalar(select(LinePlan).where(LinePlan.order_line_id == ln.id))
+        allocs = list(db.scalars(select(Allocation).where(Allocation.order_line_id == ln.id)))
+        sources: list[dict[str, Any]] = []
+        planned_loc_code: str | None = None
+        for a in allocs:
+            loc = db.get(Location, a.location_id)
+            loc_code = loc.code if loc else f"LOC-{a.location_id}"
+            location_codes.add(loc_code)
+            if planned_loc_code is None:
+                planned_loc_code = loc_code
+            if a.source_type.value == "ON_HAND":
+                has_on_hand = True
+                sources.append(
+                    {
+                        "type": "ON_HAND",
+                        "location_code": loc_code,
+                        "qty": a.qty,
+                        "date": a.available_date.isoformat(),
+                    }
+                )
+            elif a.source_type.value == "RECEIPT" and a.receipt_id is not None:
+                rec = db.get(Receipt, a.receipt_id)
+                rec_code = rec.receipt_code if rec else f"REC-{a.receipt_id}"
+                receipt_codes.add(rec_code)
+                eta_str = a.available_date.isoformat()
+                receipt_etas.append(eta_str)
+                sources.append(
+                    {
+                        "type": "RECEIPT",
+                        "receipt_code": rec_code,
+                        "location_code": loc_code,
+                        "qty": a.qty,
+                        "eta": eta_str,
+                    }
+                )
+        line_facts.append(
+            {
+                "sku_code": sku.sku_code if sku else f"SKU-{ln.sku_id}",
+                "requested": ln.requested_qty,
+                "allocated": plan.allocated_qty if plan else 0,
+                "backordered": plan.backordered_qty if plan else 0,
+                "planned_location_code": planned_loc_code,
+                "promised_date": (
+                    plan.promised_ship_date.isoformat()
+                    if plan and plan.promised_ship_date
+                    else None
+                ),
+                "promise_reason": plan.promise_reason if plan else None,
+                "sources": sources,
+            }
+        )
+
+    options: list[str] = []
+    if has_on_hand:
+        options.append("Partial shipment available for currently allocated on-hand units.")
+    next_update_date = (
+        min(receipt_etas) if receipt_etas else (today_utc() + timedelta(days=1)).isoformat()
+    )
+    return {
+        "order_number": order.order_number,
+        "customer_name": order.customer_name,
+        "requested_ship_date": (
+            order.requested_ship_date.isoformat() if order.requested_ship_date else None
+        ),
+        "open_exception_types": exc_types,
+        "risk": risk_sentences,
+        "options": options,
+        "next_update_date": next_update_date,
+        "lines": line_facts,
+        "_location_codes": sorted(location_codes),
+        "_receipt_codes": sorted(receipt_codes),
+    }
+
+
+def _format_customer_message_details(facts: dict[str, Any]) -> str:
+    parts: list[str] = ["Details:"]
+    for ln in facts["lines"]:
+        src_desc = ", ".join(
+            f"{s['qty']} on-hand at {s['location_code']} ({s['date']})"
+            if s["type"] == "ON_HAND"
+            else f"{s['qty']} from {s['receipt_code']} at {s['location_code']} (ETA {s['eta']})"
+            for s in ln["sources"]
+        )
+        parts.append(
+            f"- {ln['sku_code']}: requested {ln['requested']}, allocated {ln['allocated']}, "
+            f"backordered {ln['backordered']}"
+            + (f" [{src_desc}]" if src_desc else "")
+            + (f", promised {ln['promised_date']}" if ln["promised_date"] else "")
+        )
+    if facts["risk"]:
+        parts.append("Risk: " + " ".join(facts["risk"]))
+    if facts["options"]:
+        parts.append("Options: " + " ".join(facts["options"]))
+    parts.append(f"Next update: {facts['next_update_date']}")
+    return "\n".join(parts)
+
+
+def generate_customer_message(
+    db: Session, order_id: int, user: User
+) -> CustomerMessageDraftResponse:
+    order = db.get(Order, order_id)
+    if not order:
+        raise NotFoundError(f"Order {order_id} not found")
+    facts = _build_customer_message_facts(db, order)
+    prompt_facts = {k: v for k, v in facts.items() if not k.startswith("_")}
+    payload = json.dumps(prompt_facts, default=str)
+    provider = get_ai_provider()
+    started = time.perf_counter()
+    raw = ""
+    try:
+        if type(provider).__name__ == "MockAIProvider":
+            msg = (
+                f"Hello {order.customer_name},\n\n"
+                f"Here is an update on your order {order.order_number}.\n\n"
+                + _format_customer_message_details(facts)
+            )
+            raw = json.dumps({"message": msg})
+        else:
+            raw = call_with_retry(
+                lambda: provider.complete(CUSTOMER_MESSAGE_SYSTEM_PROMPT, payload),
+                ai_breaker,
+            )
+        parsed = extract_json_object(raw)
+        message = str(parsed.get("message", "")).strip()
+        if not message:
+            raise ValueError("Empty customer message")
+        missing_codes = [
+            c
+            for c in [*facts["_location_codes"], *facts["_receipt_codes"]]
+            if c and c not in message
+        ]
+        if missing_codes:
+            message = f"{message}\n\n{_format_customer_message_details(facts)}"
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        db.add(
+            AiInteraction(
+                actor=user.username,
+                feature=AiFeature.EXCEPTION_SUMMARY,
+                provider=getattr(provider, "name", type(provider).__name__),
+                model=getattr(provider, "model", "mock"),
+                prompt_version="customer_message_v1",
+                input_text=payload,
+                raw_output=raw,
+                parsed_output=parsed,
+                latency_ms=latency_ms,
+            )
+        )
+        db.commit()
+        return CustomerMessageDraftResponse(
+            order_id=order.id,
+            order_number=order.order_number,
+            customer_name=order.customer_name,
+            message=message,
+            advisory_only=True,
+        )
+    except Exception as exc:
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        db.add(
+            AiInteraction(
+                actor=user.username,
+                feature=AiFeature.EXCEPTION_SUMMARY,
+                provider=getattr(provider, "name", type(provider).__name__),
+                model=getattr(provider, "model", "mock"),
+                prompt_version="customer_message_v1",
+                input_text=payload,
+                raw_output=raw or str(exc),
+                error=str(exc),
+                latency_ms=latency_ms,
+            )
+        )
+        db.commit()
+        raise
+
+
+SHORTAGE_INSIGHTS_SYSTEM_PROMPT = (
+    "You are a supply chain inventory analyst. "
+    "Given deterministic SKU shortage findings (quantities, dates, affected orders, warehouses, "
+    "and open exceptions), reword the recommended mitigation actions clearly. "
+    "Never invent quantities or dates. "
+    'Return valid JSON only: {"insights": [{"sku_code": "string", '
+    '"recommended_actions": ["string"]}]}.'
+)
+
+
+def generate_shortage_insights(
+    db: Session, user: User, sku_id: int | None = None
+) -> ShortageInsightsResponse:
+    from pydantic import BaseModel
+
+    from app.models.catalog import Location, Sku
+    from app.models.orders import Allocation, LinePlan, OrderLine, OrderStatus
+    from app.models.supply import InventoryBalance, Receipt, ReceiptStatus
+
+    class _AiInsightItem(BaseModel):
+        sku_code: str
+        recommended_actions: list[str]
+
+    class _AiInsightsOutput(BaseModel):
+        insights: list[_AiInsightItem]
+
+    stmt = (
+        select(LinePlan, OrderLine, Order, Sku)
+        .join(OrderLine, LinePlan.order_line_id == OrderLine.id)
+        .join(Order, OrderLine.order_id == Order.id)
+        .join(Sku, OrderLine.sku_id == Sku.id)
+        .where(
+            LinePlan.backordered_qty > 0,
+            Order.status.in_(
+                [OrderStatus.CONFIRMED, OrderStatus.FULFILLING, OrderStatus.PARTIALLY_SHIPPED]
+            ),
+        )
+    )
+    if sku_id is not None:
+        stmt = stmt.where(Sku.id == sku_id)
+
+    rows = list(db.execute(stmt).all())
+    by_sku: dict[int, dict[str, Any]] = {}
+    for plan, line, order, sku in rows:
+        entry = by_sku.setdefault(
+            sku.id,
+            {
+                "sku_id": sku.id,
+                "sku_code": sku.sku_code,
+                "sku_name": sku.name,
+                "shortage_qty": 0,
+                "dates": [],
+                "orders": set(),
+                "warehouses": set(),
+                "line_ids": set(),
+                "high_priority": False,
+            },
+        )
+        entry["shortage_qty"] += plan.backordered_qty
+        entry["orders"].add(order.order_number)
+        entry["line_ids"].add(line.id)
+        if order.priority.value == "HIGH":
+            entry["high_priority"] = True
+        dt = order.requested_ship_date or plan.promised_ship_date
+        if dt is not None:
+            entry["dates"].append(dt)
+        if order.preferred_location_id:
+            loc = db.get(Location, order.preferred_location_id)
+            if loc:
+                entry["warehouses"].add(f"{loc.name} ({loc.code})")
+
+    deterministic_items: list[ShortageInsightItem] = []
+    for entry in by_sku.values():
+        sid = entry["sku_id"]
+        line_ids = entry["line_ids"]
+        exc_types = sorted(
+            {
+                exc.exception_type.value
+                for exc in db.scalars(
+                    select(OrderException).where(
+                        OrderException.resolved_at.is_(None),
+                        OrderException.order_line_id.in_(line_ids),
+                    )
+                )
+            }
+        )
+        causes = exc_types or ["INSUFFICIENT_SUPPLY"]
+        min_date = min(entry["dates"]) if entry["dates"] else None
+        risk = (
+            "CRITICAL"
+            if entry["high_priority"] or entry["shortage_qty"] >= 20
+            else "HIGH"
+            if entry["shortage_qty"] >= 5
+            else "MEDIUM"
+        )
+
+        recs: list[str] = []
+        # 1. Pull forward inbound receipt arriving after demand is needed
+        open_receipts = list(
+            db.scalars(
+                select(Receipt).where(
+                    Receipt.sku_id == sid,
+                    Receipt.status.in_([ReceiptStatus.PLANNED, ReceiptStatus.IN_TRANSIT]),
+                )
+            )
+        )
+        for rec in open_receipts:
+            if min_date is not None and rec.expected_arrival_time.date() > min_date:
+                recs.append(
+                    f"Pull forward receipt {rec.receipt_code} "
+                    f"({rec.quantity} units, ETA {rec.expected_arrival_time.date().isoformat()}) "
+                    f"before {min_date.isoformat()}."
+                )
+
+        # 2. Rebalance from another location with remaining on-hand supply
+        balances = list(db.scalars(select(InventoryBalance).where(InventoryBalance.sku_id == sid)))
+        for bal in balances:
+            alloc_at_loc = sum(
+                a.qty
+                for a in db.scalars(
+                    select(Allocation)
+                    .join(OrderLine, Allocation.order_line_id == OrderLine.id)
+                    .where(OrderLine.sku_id == sid, Allocation.location_id == bal.location_id)
+                )
+            )
+            remaining = bal.on_hand_qty - alloc_at_loc
+            if remaining > 0:
+                loc = db.get(Location, bal.location_id)
+                loc_label = loc.code if loc else f"LOC-{bal.location_id}"
+                recs.append(f"Rebalance {remaining} available units from {loc_label}.")
+
+        # 3. Reprioritize if a lower-priority order holds supply needed by a higher-priority order
+        if entry["high_priority"]:
+            low_alloc = db.scalar(
+                select(Allocation)
+                .join(OrderLine, Allocation.order_line_id == OrderLine.id)
+                .join(Order, OrderLine.order_id == Order.id)
+                .where(OrderLine.sku_id == sid, Order.priority != "HIGH")
+            )
+            if low_alloc is not None:
+                recs.append("Reprioritize supply currently allocated to lower-priority orders.")
+
+        if not recs:
+            recs.append(
+                f"Initiate procurement or check alternate supply for {entry['shortage_qty']} units."
+            )
+
+        deterministic_items.append(
+            ShortageInsightItem(
+                sku_id=sid,
+                sku_code=entry["sku_code"],
+                sku_name=entry["sku_name"],
+                shortage_qty=entry["shortage_qty"],
+                projected_shortage_date=min_date.isoformat() if min_date else None,
+                risk_level=risk,
+                causes=causes,
+                affected_warehouses=sorted(entry["warehouses"]),
+                affected_orders=sorted(entry["orders"]),
+                recommended_actions=recs,
+            )
+        )
+
+    provider = get_ai_provider()
+    started = time.perf_counter()
+    payload = json.dumps([i.model_dump() for i in deterministic_items], default=str)
+    raw = payload
+    error_msg: str | None = None
+    parsed_out: dict[str, Any] | None = {"count": len(deterministic_items)}
+    if type(provider).__name__ != "MockAIProvider" and deterministic_items:
+        try:
+            raw = call_with_retry(
+                lambda: provider.complete(SHORTAGE_INSIGHTS_SYSTEM_PROMPT, payload),
+                ai_breaker,
+            )
+            ai_parsed = _AiInsightsOutput.model_validate(extract_json_object(raw))
+            by_code = {item.sku_code: item.recommended_actions for item in ai_parsed.insights}
+            for item in deterministic_items:
+                if item.sku_code in by_code and by_code[item.sku_code]:
+                    item.recommended_actions = by_code[item.sku_code]
+            parsed_out = ai_parsed.model_dump()
+        except Exception as exc:
+            error_msg = str(exc)
+            raw = raw or error_msg
+            parsed_out = None
+
+    latency_ms = int((time.perf_counter() - started) * 1000)
+    db.add(
+        AiInteraction(
+            actor=user.username,
+            feature=AiFeature.EXCEPTION_SUMMARY,
+            provider=getattr(provider, "name", type(provider).__name__),
+            model=getattr(provider, "model", "mock"),
+            prompt_version="shortage_insights_v1",
+            input_text=payload,
+            raw_output=raw,
+            parsed_output=parsed_out,
+            error=error_msg,
+            latency_ms=latency_ms,
+        )
+    )
+    db.commit()
+    return ShortageInsightsResponse(insights=deterministic_items, advisory_only=True)

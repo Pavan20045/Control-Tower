@@ -16,8 +16,11 @@ import {
   useCancelOrderMutation,
   useConfirmOrderMutation,
   useDeleteOrderLineMutation,
+  useGenerateCustomerMessageMutation,
+  useGetOrderCommunicationsQuery,
   useGetOrderQuery,
   useReleaseOrderMutation,
+  useSaveOrderCommunicationMutation,
 } from "../features/orders/ordersApi";
 import { SkuTimelinePanel } from "../features/orders/SkuTimelinePanel";
 import { useIdempotentKey } from "../hooks/useIdempotentMutation";
@@ -43,6 +46,15 @@ export function OrderDetailPage() {
   const [addLineOpen, setAddLineOpen] = useState(false);
   const [editLine, setEditLine] = useState<OrderLineDetail | null>(null);
   const [deleteLine] = useDeleteOrderLineMutation();
+  const [commOpen, setCommOpen] = useState(false);
+  const [commDraft, setCommDraft] = useState("");
+  const [commErr, setCommErr] = useState<string | null>(null);
+  const [commCopied, setCommCopied] = useState(false);
+  const [generateMessage, { isLoading: generatingMsg }] = useGenerateCustomerMessageMutation();
+  const [saveCommunication, { isLoading: savingComm }] = useSaveOrderCommunicationMutation();
+  const { data: communications = [] } = useGetOrderCommunicationsQuery(orderId, {
+    skip: !Number.isFinite(orderId) || orderId <= 0,
+  });
   const [cancelOrder, { isLoading: canceling }] = useCancelOrderMutation();
   const { getKey, renewKey } = useIdempotentKey();
 
@@ -110,6 +122,22 @@ export function OrderDetailPage() {
       header: "Actions",
       render: (l) => (
         <div className={styles.rowBtns}>
+          <button
+            type="button"
+            onClick={async () => {
+              setCommOpen(true);
+              setCommErr(null);
+              setCommCopied(false);
+              try {
+                const res = await generateMessage(order.id).unwrap();
+                setCommDraft(res.message);
+              } catch (err) {
+                setCommErr(parseApiError(err).message);
+              }
+            }}
+          >
+            Generate Customer Message
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -279,6 +307,22 @@ export function OrderDetailPage() {
         </div>
       )}
       <div className={styles.rowBtns}>
+        <button
+          type="button"
+          onClick={async () => {
+            setCommOpen(true);
+            setCommErr(null);
+            setCommCopied(false);
+            try {
+              const res = await generateMessage(order.id).unwrap();
+              setCommDraft(res.message);
+            } catch (err) {
+              setCommErr(parseApiError(err).message);
+            }
+          }}
+        >
+          Generate Customer Message
+        </button>
         {allowed.includes("confirm") && (
           <button
             type="button"
@@ -471,6 +515,93 @@ export function OrderDetailPage() {
           onClose={() => setEditLine(null)}
         />
       )}
+      <Dialog
+        open={commOpen}
+        title={`Customer Message Draft — ${order.order_number}`}
+        onClose={() => setCommOpen(false)}
+      >
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+          <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--text-muted)" }}>
+            Advisory draft based on current order allocations, promised dates, and exceptions.
+          </p>
+          <textarea
+            rows={8}
+            value={commDraft}
+            onChange={(e) => setCommDraft(e.target.value)}
+            disabled={generatingMsg}
+            style={{ width: "100%", padding: "0.6rem", borderRadius: 8 }}
+          />
+          {commErr && (
+            <p role="alert" style={{ color: "var(--color-danger)" }}>
+              {commErr}
+            </p>
+          )}
+          <div
+            style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end", flexWrap: "wrap" }}
+          >
+            <button
+              type="button"
+              disabled={generatingMsg}
+              onClick={async () => {
+                setCommErr(null);
+                setCommCopied(false);
+                try {
+                  const res = await generateMessage(order.id).unwrap();
+                  setCommDraft(res.message);
+                } catch (err) {
+                  setCommErr(parseApiError(err).message);
+                }
+              }}
+            >
+              {generatingMsg ? "Generating..." : "Regenerate"}
+            </button>
+            <button
+              type="button"
+              disabled={!commDraft.trim()}
+              onClick={async () => {
+                await navigator.clipboard?.writeText(commDraft);
+                setCommCopied(true);
+              }}
+            >
+              {commCopied ? "Copied" : "Copy"}
+            </button>
+            <button
+              type="button"
+              disabled={savingComm || !commDraft.trim()}
+              onClick={async () => {
+                setCommErr(null);
+                try {
+                  await saveCommunication({
+                    orderId: order.id,
+                    message: commDraft.trim(),
+                  }).unwrap();
+                  setCommOpen(false);
+                } catch (err) {
+                  setCommErr(parseApiError(err).message);
+                }
+              }}
+            >
+              {savingComm ? "Saving..." : "Save Message"}
+            </button>
+            <button type="button" onClick={() => setCommOpen(false)}>
+              Cancel
+            </button>
+          </div>
+          {communications.length > 0 && (
+            <div style={{ borderTop: "1px solid var(--border-default)", paddingTop: "0.75rem" }}>
+              <strong style={{ fontSize: "0.875rem" }}>Saved Communications</strong>
+              <ul style={{ margin: "0.5rem 0 0", paddingLeft: "1.1rem", fontSize: "0.85rem" }}>
+                {communications.slice(0, 3).map((c) => (
+                  <li key={c.id} style={{ marginBottom: "0.35rem" }}>
+                    <span>{c.created_by}</span> ({formatDateOnly(c.created_at)}):{" "}
+                    <span>{c.message.slice(0, 120)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </Dialog>
     </div>
   );
 }

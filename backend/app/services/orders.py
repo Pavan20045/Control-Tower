@@ -138,8 +138,12 @@ class OrderService:
         if data.priority is not None and data.priority != order.priority:
             order.priority = data.priority
             recompute_needed = True
-        if data.requested_ship_date is not None:
+        if (
+            data.requested_ship_date is not None
+            and data.requested_ship_date != order.requested_ship_date
+        ):
             order.requested_ship_date = data.requested_ship_date
+            recompute_needed = True
         if (
             data.preferred_location_id is not None
             and data.preferred_location_id != order.preferred_location_id

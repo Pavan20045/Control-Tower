@@ -11,6 +11,7 @@ from app.core.database import get_db
 from app.models.exceptions import ExceptionType
 from app.models.orders import OrderStatus, Priority
 from app.repositories.order_search import DateField, OrderSort, search_orders
+from app.schemas.ai import OrderCommunicationCreate
 from app.schemas.orders import (
     OrderBulkCreate,
     OrderCancelRequest,
@@ -275,3 +276,59 @@ def preview_reassign_location(
     from app.services.actions import PlannerActionService
 
     return PlannerActionService(db).preview_reassign_location(order_id, line_id, location_id)
+
+
+@router.get("/{order_id}/communications")
+def list_order_communications(
+    order_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_user)],
+) -> list[dict[str, object]]:
+    from sqlalchemy import select
+
+    from app.models.orders import OrderCommunication
+    from app.schemas.ai import OrderCommunicationResponse
+
+    rows = list(
+        db.scalars(
+            select(OrderCommunication)
+            .where(OrderCommunication.order_id == order_id)
+            .order_by(OrderCommunication.id.desc())
+        )
+    )
+    return [OrderCommunicationResponse.model_validate(r).model_dump(mode="json") for r in rows]
+
+
+@router.post("/{order_id}/communications", status_code=201)
+def save_order_communication(
+    order_id: int,
+    payload: "OrderCommunicationCreate",
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> dict[str, object]:
+    from app.core.errors import NotFoundError
+    from app.models.orders import Order, OrderCommunication
+    from app.schemas.ai import OrderCommunicationResponse
+    from app.services.audit import record_audit
+
+    order = db.get(Order, order_id)
+    if not order:
+        raise NotFoundError(f"Order {order_id} not found")
+    comm = OrderCommunication(
+        order_id=order_id,
+        message=payload.message.strip(),
+        created_by=user.username,
+    )
+    db.add(comm)
+    db.flush()
+    record_audit(
+        db,
+        user=user,
+        action="ORDER_COMMUNICATION_SAVE",
+        entity_type="order",
+        entity_id=order_id,
+        after_json={"communication_id": comm.id},
+    )
+    db.commit()
+    db.refresh(comm)
+    return OrderCommunicationResponse.model_validate(comm).model_dump(mode="json")

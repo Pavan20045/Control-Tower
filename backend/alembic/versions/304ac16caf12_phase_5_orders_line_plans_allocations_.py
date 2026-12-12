@@ -134,4 +134,9 @@ def downgrade() -> None:
     op.drop_index('idx_orders_customer', table_name='orders')
     op.drop_index('idx_orders_created', table_name='orders')
     op.drop_table('orders')
+    bind = op.get_bind()
+    if bind.dialect.name == "postgresql":
+        sa.Enum(name="order_priority").drop(bind, checkfirst=False)
+        sa.Enum(name="order_status").drop(bind, checkfirst=False)
+        sa.Enum(name="alloc_source_type").drop(bind, checkfirst=False)
     # ### end Alembic commands ###

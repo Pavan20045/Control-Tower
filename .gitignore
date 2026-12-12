@@ -18,3 +18,8 @@ frontend/dist/
 # IDE
 .vscode/
 .idea/
+.patch
+*.patch
+*.tsbuildinfo
+review.txt
+DeepFabric-Complete-Technical-Documentation.md

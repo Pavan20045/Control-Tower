@@ -14,12 +14,15 @@ const authSlice = createSlice({
   initialState,
   reducers: {
     setRole(state, action: PayloadAction<Role>) {
+      if (import.meta.env.DEV) state.role = action.payload;
+    },
+    setVerifiedRole(state, action: PayloadAction<Role>) {
       state.role = action.payload;
     },
   },
 });
 
-export const { setRole } = authSlice.actions;
+export const { setRole, setVerifiedRole } = authSlice.actions;
 export const authReducer = authSlice.reducer;
 export const selectRole = (state: { auth: AuthState }): Role => state.auth.role;
 export const selectIsPlanner = (state: { auth: AuthState }): boolean =>

@@ -1,0 +1,53 @@
+# Hosted DeepFabric reviewer demo (Render and Supabase)
+
+Keep MySQL for the take-home and normal local demo. Neither the original MySQL databases nor the Supabase production project is a test target. This guide is a provisioning plan, not a command to deploy.
+
+## Render configuration
+
+Set both services to the reviewed deployment branch. Keep Auto-Deploy off pending approval. Replace example hostnames with the assigned service hostnames.
+
+| | API Web Service | Frontend Static Site |
+| --- | --- | --- |
+| Root | `backend` | `frontend` |
+| Build | `python -m pip install .` | `npm ci && npm run build` |
+| Start | `python -m uvicorn app.main:app --host 0.0.0.0 --port "$PORT" --workers 1` | Not applicable |
+| Health / output | `/api/v1/health` | `dist` |
+| Routing | API paths unchanged | Rewrite `/*` to `/index.html` |
+
+**Backend environment**
+- `ENVIRONMENT=production`. Render's `RENDER=true` also disables the local demo token fallback. Hosted API startup fails if reviewer credentials are absent, weakly formatted, or identical.
+- `AI_PROVIDER=mock`, `LOG_LEVEL=INFO`. Configure a real AI provider only as a separate approved decision.
+- `CORS_ORIGINS=["https://deepfabric-demo.onrender.com"]`. It is a JSON list of exact origins, with no paths or trailing slash. Keep the frontend hostname in sync.
+- `DEMO_PLANNER_TOKEN` and `DEMO_SUPPORT_TOKEN`: two independent cryptographically generated, URL-safe credentials of at least 32 characters. Store only in backend secrets; distribute reviewer credentials privately and rotate when the review ends. Never commit them or put them in frontend settings.
+- `APP_DB_POOL_SIZE=3`, `APP_DB_MAX_OVERFLOW=0`, `APP_DB_POOL_TIMEOUT=10`. Existing local defaults are 5, 10 and 30. Use one worker and consider overlapping instances during a rollout when sizing the pool.
+- `DATABASE_URL=postgresql+psycopg://deepfabric_runtime.<project-ref>:<url-encoded-password>@<session-pooler-host>:5432/postgres?sslmode=verify-full&sslrootcert=/etc/secrets/supabase-ca.crt`. Upload the project CA as Render secret file `supabase-ca.crt`. Use the exact Session Pooler host from the project. The role/password shown are placeholders.
+- Render supports a fully qualified `PYTHON_VERSION` pin; use an approved supported release such as `3.12.16`. Verify the selected cloud build before reviewer access.
+
+**Frontend environment**
+- `VITE_API_BASE_URL=https://deepfabric-api.onrender.com/api/v1` (include `/api/v1` exactly once). Frontend rebuild is required when it changes. Vite development defaults to `/api/v1` via the existing proxy.
+- `NODE_VERSION=22.x`. No passwords, reviewer credentials, or database URLs in any `VITE_` variable.
+- The production build derives Planner/Support from `GET /api/v1/me`. Entering a reviewer credential grants only its server-assigned role. Signing out or refreshing clears app access because the credential is kept in memory. Local `npm run dev` preserves the existing role switcher.
+
+## Separate schema and roles (only on an authorized disposable hosted target)
+
+1. Verify the exact new project and Session Pooler endpoint out of band. Keep the `deepfabric` schema out of Supabase Data API exposure (disable the Data API if unused). Enable enforced TLS only after client validation and approval. Do not change Control-Tower as part of rehearsal.
+2. Using the administrator's secure **psql** connection profile for the verified target, execute `psql -X "service=approved_demo_admin" -v ON_ERROR_STOP=1 -1 -f scripts/deployment/supabase_roles.sql` from `backend`. Set passwords for the two new roles using psql's interactive `\password deepfabric_migrator` and `\password deepfabric_runtime`, or an approved secret workflow. No passwords appear in SQL files. If managed role ownership privileges prevent provisioning, stop and use the authorized project administrator; do not grant broad runtime rights.
+3. Via the Session Pooler use usernames `deepfabric_migrator.<project-ref>` and `deepfabric_runtime.<project-ref>`. Both use TLS `verify-full` and the project's CA; use protected libpq service/password files or a secret store. Verify `SELECT current_user,current_schema(),current_setting('TimeZone')` for both; expect the intended role, `deepfabric`, `UTC`. In psql use `\conninfo` to verify TLS to the pooler; server-side `pg_stat_ssl` alone need not describe the client hop.
+4. Set **only that one job's** `DATABASE_URL` to the schema-owner migration connection and run `python -m alembic upgrade head`. Run `psql -X "service=approved_demo_migrator" -v ON_ERROR_STOP=1 -1 -f scripts/deployment/supabase_runtime_grants.sql`. Keep migration credentials off the Render runtime; do not migrate in Start Command. On Render Free do this in a separately authorized manual step; the pre-deploy hook requires a paid service.
+5. With the runtime role verify app reads/writes and that CREATE, TRUNCATE and audit UPDATE are denied. Audit writes are append-only at the database grants layer. Keep grants aligned when new application tables are introduced. Retain at least one spare pooled connection and check the live per-role and overall capacity with staging traffic.
+
+## Guarded sample data import
+
+Never run `scripts.seed` on Supabase. It resets and truncates application tables. Instead:
+
+1. In a separate local throwaway PostgreSQL database whose default schema is `deepfabric`, migrate to the same revision, run the synthetic seeder, then export only its generated rows with `pg_dump "service=local_seed" --data-only --schema=deepfabric --exclude-table=deepfabric.alembic_version --no-owner --no-privileges -f sample-data.sql`. Use a trusted dump generated by this workflow, never an arbitrary SQL file or production data.
+2. On the explicitly approved, empty, migrated hosted demo target, check its project reference and endpoint (database name alone is not identity), stop app writes, then run from `backend`:
+   ```sh
+   psql -X "service=approved_demo_migrator" -1 -v ON_ERROR_STOP=1 \
+     -v expected_database=postgres -v expected_revision=8b920cfae14d \
+     -f scripts/deployment/demo_import_guard.sql -f sample-data.sql
+   ```
+   The guard locks the app tables, rejects unexpected revision/database and refuses nonempty tables before any import statement. It does not truncate or clear anything. It must run in the same transaction as the dump. Only use it against a dedicated empty demo target: PostgreSQL sequence setval is not transactionally rolled back if a later statement fails.
+3. Expected reference counts: 3 locations, 15 SKUs, 4 receipts, 28 orders, 34 lines. An immediate rerun must refuse to import.
+
+References: [Render FastAPI](https://render.com/docs/deploy-fastapi), [Render static rewrites](https://render.com/docs/redirects-rewrites), [Render environment and secret files](https://render.com/docs/configure-environment-variables), [Supabase Session Pooler and TLS](https://supabase.com/docs/guides/database/connecting-to-postgres), [Supabase Data API security](https://supabase.com/docs/guides/api/securing-your-api).

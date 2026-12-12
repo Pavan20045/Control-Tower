@@ -204,3 +204,22 @@ def test_parallel_sku_creation_and_idempotency(test_engine: Engine, db_session: 
         assert sum(1 for s in skus if s["sku_code"] == "SKU-IDEM-RACE") == 1
     finally:
         app.dependency_overrides.clear()
+
+
+def test_identifier_case_preserves_duplicate_and_replay_behavior(client: TestClient) -> None:
+    path = "/api/v1/skus"
+    body = {"sku_code": "SKU-CASE", "name": "Case test"}
+    first = client.post(path, json=body, headers={**PLANNER_HEADERS, "Idempotency-Key": "Case-Key"})
+    assert first.status_code == 201
+    replay = client.post(
+        path, json=body, headers={**PLANNER_HEADERS, "Idempotency-Key": "case-key"}
+    )
+    assert replay.status_code == 201
+    assert replay.json() == first.json()
+    duplicate = client.post(
+        path,
+        json={**body, "sku_code": "sku-case"},
+        headers={**PLANNER_HEADERS, "Idempotency-Key": "case-key-new"},
+    )
+    assert duplicate.status_code == 409
+    assert len(client.get(path, headers=PLANNER_HEADERS).json()) == 1

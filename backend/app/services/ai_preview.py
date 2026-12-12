@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.auth import User
+from app.core.db_identifiers import identifier_in, identifier_matches
 from app.models.catalog import Location, Sku
 from app.models.exceptions import OrderException
 from app.models.orders import LinePlan, Order, OrderLine, OrderStatus
@@ -28,7 +29,7 @@ def build_planner_context(db: Session, note: str) -> str:
     locs = [loc.code for loc in db.scalars(select(Location).order_by(Location.code))]
     mentioned = {m.lstrip("#") for m in re.findall(r"#?([A-Za-z0-9_-]+)", note)}
     named_receipts = (
-        list(db.scalars(select(Receipt).where(Receipt.receipt_code.in_(mentioned))))
+        list(db.scalars(select(Receipt).where(identifier_in(db, Receipt.receipt_code, mentioned))))
         if mentioned
         else []
     )
@@ -52,7 +53,7 @@ def build_planner_context(db: Session, note: str) -> str:
                 }
             )
     named_orders = (
-        list(db.scalars(select(Order).where(Order.order_number.in_(mentioned))))
+        list(db.scalars(select(Order).where(identifier_in(db, Order.order_number, mentioned))))
         if mentioned
         else []
     )
@@ -108,7 +109,11 @@ def resolve_action(db: Session, raw: AIActionRaw) -> dict[str, Any]:
 
     if raw.type in (AIActionType.DELAY_RECEIPT, AIActionType.EXPEDITE_RECEIPT):
         rec = (
-            db.scalar(select(Receipt).where(Receipt.receipt_code == raw.receipt_code))
+            db.scalar(
+                select(Receipt).where(
+                    identifier_matches(db, Receipt.receipt_code, raw.receipt_code)
+                )
+            )
             if raw.receipt_code
             else None
         )
@@ -121,7 +126,11 @@ def resolve_action(db: Session, raw: AIActionRaw) -> dict[str, Any]:
         return out
 
     ord_num = raw.order_number.lstrip("#") if raw.order_number else None
-    order = db.scalar(select(Order).where(Order.order_number == ord_num)) if ord_num else None
+    order = (
+        db.scalar(select(Order).where(identifier_matches(db, Order.order_number, ord_num)))
+        if ord_num
+        else None
+    )
     if not order:
         out["applicable"] = False
         out["reason_unapplicable"] = f"Unknown order_number: {raw.order_number}"
@@ -139,7 +148,7 @@ def resolve_action(db: Session, raw: AIActionRaw) -> dict[str, Any]:
 
     target_line: OrderLine | None = None
     if raw.sku_code:
-        sku = db.scalar(select(Sku).where(Sku.sku_code == raw.sku_code))
+        sku = db.scalar(select(Sku).where(identifier_matches(db, Sku.sku_code, raw.sku_code)))
         if sku:
             target_line = next((ln for ln in lines if ln.sku_id == sku.id), None)
     elif len(lines) == 1:
@@ -155,7 +164,9 @@ def resolve_action(db: Session, raw: AIActionRaw) -> dict[str, Any]:
 
     if raw.type == AIActionType.REASSIGN_LOCATION:
         loc = (
-            db.scalar(select(Location).where(Location.code == raw.location_code))
+            db.scalar(
+                select(Location).where(identifier_matches(db, Location.code, raw.location_code))
+            )
             if raw.location_code
             else None
         )

@@ -59,7 +59,7 @@ export function aiFlowReducer(state: AiFlowState, event: AiFlowEvent): AiFlowSta
       };
 
     case "GENERATE_ERROR":
-      if (state.status !== "generating") return state;
+      if (state.status !== "generating" && state.status !== "preview") return state;
       return { ...state, status: "error", errorMessage: event.message };
 
     case "TOGGLE_ACTION": {

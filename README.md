@@ -2,6 +2,18 @@
 
 A standalone web application for promising ship dates accurately, monitoring fulfillment risk, and taking corrective planner actions when supply or demand changes.
 
+## Reviewer access
+
+**The official assignment path is local MySQL 8.** The setup below runs without a hosted service or AI credentials using the mock provider. For a quick walkthrough, open **O-2001** to see how physical stock and receipt **R-101** contribute to its promise, then check the related exception and use Planning Studio to preview a receipt delay without confirming it.
+
+**Optional hosted demo (synthetic data; earlier published revision):** [Open the reviewer app](https://deepfabric-control-tower.onrender.com) · [Backend health](https://deepfabric-control-tower-api.onrender.com/api/v1/health) · [Deployment branch](https://github.com/Pavan20045/Control-Tower/tree/deployment/supabase).
+
+1. Open the reviewer app and enter the credential provided separately by the submitter. Do not put it in a URL, issue, or public comment.
+2. Use **Planner** for Planning Studio and authorized planner actions, or **Support** for read-only review of operational data. The server assigns the role; it cannot be switched in the hosted UI. Refresh or sign out to clear the session.
+3. On the hosted demo, preview actions without confirming them to keep the shared sample scenario unchanged. If the backend is waking up, wait for the health link to report ready, then retry sign-in. Use local MySQL and mock AI if the free services are unavailable or rate-limited.
+
+Supabase PostgreSQL is an additional hosting option, not a replacement for the assignment's MySQL path. The live demo and public default branch do not yet include the local procurement and two newer AI capabilities described below. The [hosted deployment runbook](docs/RENDER_HOSTED_DEMO.md) covers Render, TLS, separate database roles, and guarded sample import. The development seed resets local application tables; never run it against the hosted database. Free hosting may start slowly after inactivity, and a live free-tier AI provider may throttle requests. Local mock AI remains the deterministic reviewer fallback.
+
 ## Features
 
 **Core (Implemented)**
@@ -12,20 +24,20 @@ A standalone web application for promising ship dates accurately, monitoring ful
 - **Exceptions Queue & Planner Actions**: Derived exception lifecycle (`LATE_PROMISE`, `BACKORDER`, `DELAYED_RECEIPT`, `CANCELED_RECEIPT`, `HIGH_PRIORITY_SHORTAGE`) + `expedite-receipt`, `reassign-location`, `override-promised-date`, `split-shipment`, and `GET /api/v1/audit-logs`.
 - **Search, Filters, Sorting, Pagination**: DB-side `GET /api/v1/orders` with `q`, `status`, `priority`, `exception_type`, `date_field`, `date_from`/`date_to`, `sort`, `page`/`page_size`.
 - **AI Capabilities**:
-  - **Planner Note -> Structured Update**: LLM parses free-text notes into strict JSON, resolves entities against MySQL, runs a rolled-back savepoint dry-run preview, and applies atomically on confirm with version & plan guards.
+  - **Planner Note -> Structured Update**: The AI provider parses free-text notes into strict JSON, resolves entities against the application database, runs a rolled-back savepoint dry-run preview, and applies atomically on confirm with version & plan guards.
   - **Exception Summary**: Advisory `{what_happened, current_plan, next_best_actions}` for orders with open exceptions.
-- **Frontend**: React + TypeScript (strict) + Redux Toolkit (RTK Query) + Vite: Orders List (`/orders`), Order Detail (`/orders/:id`), Supply Management (`/supply`).
+  - **Customer Communication Draft**: Generate and regenerate an order update, edit or copy the draft, or save it to order history. The app does not send messages.
+  - **SKU Shortage Insights**: Review affected SKUs, uncovered quantities, and suggested next steps. Insights are advisory and do not execute operational actions.
+- **Frontend**: React + TypeScript (strict) + Redux Toolkit (RTK Query) + Vite: Orders List (`/orders`), Order Detail (`/orders/:id`), Supply, Dashboard, SKUs, Locations, Exceptions, AI Planning Studio, Audit Logs, and Procurement.
 
-**Not Implemented / Stretch**
-- AI Customer Communication Draft (stretch) and AI SKU Shortage Insights (optional).
-- Dedicated frontend pages for SKUs/Locations CRUD, Exceptions Queue, AI Review, and Audit Log (backend APIs are implemented and tested).
+**Implemented locally as stretch features:** Procurement, Customer Communication Draft, and SKU Shortage Insights. These working-tree features are not part of the current public hosted build.
 
 ---
 
 ## Tech Stack & Dependencies
 
 - **Frontend**: React 18, TypeScript (strict), Redux Toolkit + RTK Query (server state & cache invalidation), React Router (lazy routes), Vite, `@fontsource/source-sans-3` (self-hosted font), Vitest + Testing Library, ESLint + Prettier.
-- **Backend**: FastAPI (REST `/api/v1`), Pydantic + pydantic-settings (validation & env config), SQLAlchemy 2.0 + PyMySQL (ORM & MySQL driver), Alembic (schema migrations), HTTPX (OpenAI-compatible AI HTTP calls & test client), pytest + ruff + mypy.
+- **Backend**: FastAPI (REST `/api/v1`), Pydantic + pydantic-settings (validation & env config), SQLAlchemy 2.0 with PyMySQL and optional PostgreSQL via Psycopg 3, Alembic (schema migrations), HTTPX (OpenAI-compatible AI HTTP calls & test client), pytest + ruff + mypy.
 - **Database**: MySQL 8.x (with `READ COMMITTED` isolation and `SELECT ... FOR UPDATE` on `sku_locks`).
 - **In-Process Substitutions**: Rate limiting (token bucket) and circuit breaking are implemented in-process rather than adding Redis/Celery, keeping deployment single-process.
 
@@ -34,7 +46,7 @@ A standalone web application for promising ship dates accurately, monitoring ful
 ## Setup & Run
 
 ### Prerequisites
-- Python 3.10+, Node.js 18+, MySQL 8.x running on `localhost:3306`.
+- Python 3.10+, Node.js 22 LTS, MySQL 8.x running on `localhost:3306`.
 
 ### 1. Create MySQL Databases & User
 ```sql
@@ -47,10 +59,11 @@ FLUSH PRIVILEGES;
 ```
 
 ### 2. Environment Variables
-Copy `.env.example` to `.env` in the repo root and set:
+Create a private `.env` at the repo root and set the values below. The database names are examples: use fresh development and test databases for an independent verification. Confirm the host and database names before migrating, seeding, or running tests. Seed and test cleanup can replace data in their selected database.
 ```env
 DATABASE_URL=mysql+pymysql://scp_user:<password>@localhost:3306/scp_dev
 TEST_DATABASE_URL=mysql+pymysql://scp_user:<password>@localhost:3306/scp_test
+ENVIRONMENT=development
 AI_PROVIDER=mock
 AI_API_KEY=
 AI_MODEL=gpt-4o-mini
@@ -64,6 +77,12 @@ backend\.venv\Scripts\pip install -e "backend[dev]"
 Push-Location backend; .\.venv\Scripts\alembic upgrade head; Pop-Location
 Push-Location backend; .\.venv\Scripts\python -m scripts.seed; Pop-Location
 ```
+```bash
+python -m venv backend/.venv
+backend/.venv/bin/pip install -e "backend[dev]"
+(cd backend && ./.venv/bin/alembic upgrade head)
+(cd backend && ./.venv/bin/python -m scripts.seed)
+```
 
 ### 4. Run Backend & Frontend
 ```powershell
@@ -72,9 +91,18 @@ backend\.venv\Scripts\uvicorn app.main:app --app-dir backend --reload --port 800
 
 # Terminal 2 (Frontend on :5173, proxies /api -> :8000)
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
+```bash
+# Terminal 1 (Backend on :8000)
+backend/.venv/bin/uvicorn app.main:app --app-dir backend --reload --port 8000
+
+# Terminal 2 (Frontend on :5173, proxies /api -> :8000)
+cd frontend && npm ci && npm run dev
+```
+
+If 8000 or 5173 is occupied, stop only your own old instance or choose unused ports. When changing the backend port, change the Vite development proxy target to match; changing the frontend port alone does not redirect API requests.
 
 ### 5. Run All Checks & Tests
 ```powershell
@@ -92,17 +120,58 @@ npm run format:check
 npm test
 npm run build
 ```
+```bash
+# Backend
+backend/.venv/bin/ruff check backend/app backend/tests backend/scripts
+backend/.venv/bin/ruff format --check backend/app backend/tests backend/scripts
+backend/.venv/bin/mypy backend/app backend/tests backend/scripts --config-file backend/pyproject.toml
+TEST_DATABASE_URL="mysql+pymysql://scp_user:<password>@localhost:3306/scp_test" backend/.venv/bin/pytest backend/tests
+
+# Frontend
+cd frontend && npm run lint && npm run format:check && npm test && npm run build
+```
 
 ---
 
 ## Architecture & Request Flow
 
 1. **UI -> Redux**: User submits a form; `useIdempotentKey` attaches a UUID `Idempotency-Key` header.
-2. **RTK Query -> API**: `fetchBaseQuery` sends `Authorization: Bearer <planner-token|support-token>` to `/api/v1/...`.
+2. **RTK Query -> API**: `fetchBaseQuery` sends `Authorization: Bearer <credential>` to `/api/v1/...`.
 3. **Validation**: FastAPI + Pydantic validate input; `require_planner` enforces RBAC.
 4. **Transaction & Lock**: Service acquires `SELECT ... FOR UPDATE` on `sku_locks` in ascending `sku_id` order (`READ COMMITTED` isolation), checks `version` (`409` if stale), mutates state, and writes `audit_log`.
 5. **Engine**: `recompute_skus` runs the pure `app/engine/allocation.py`, atomically replaces `line_plans` and `allocations` for the locked SKUs, and refreshes `order_exceptions`.
 6. **Response -> UI**: `run_idempotent` stores the response in `idempotency_keys` and commits once. RTK Query invalidates affected tags (`orders`, `order`, `inventory`, `receipts`, `exceptions`, `atp`, `timeline`, `audit`).
+
+---
+
+## Database schema & migrations
+
+| Table | Purpose |
+|---|---|
+| `skus` | Product catalog (`sku_code`, `name`, `uom`, `lead_time_days`) |
+| `sku_locks` | Per-SKU lock rows for `SELECT ... FOR UPDATE` serialization |
+| `locations` | Warehouse/DC master (`code`, `name`, `timezone`) |
+| `inventory_balances` | Current `on_hand_qty` per `(sku_id, location_id)` |
+| `inventory_transactions` | Immutable inventory adjustment and shipment ledger |
+| `receipts` | Inbound supply (`receipt_code`, `quantity`, `expected_arrival_time`, `status`) |
+| `receipt_events` | Receipt lifecycle and ETA change history |
+| `orders` | Sales orders (`order_number`, `priority`, `status`, `requested_ship_date`) |
+| `order_lines` | Order line items (`sku_id`, `requested_qty`, `shipped_qty`) |
+| `allocations` | Supply-to-line allocations (`ON_HAND` or `INBOUND` receipt) |
+| `line_plans` | Computed `allocated_qty`, `backordered_qty`, `promised_ship_date` per line |
+| `shipments` | Recorded physical shipments per order line |
+| `order_exceptions` | Open/resolved fulfillment exceptions (`BACKORDER`, `LATE_PROMISE`, etc.) |
+| `audit_log` | Append-only audit trail of mutations, actors, reasons, and before/after JSON |
+| `idempotency_keys` | Request deduplication store keyed by `(idempotency_key, endpoint)` |
+| `ai_interactions` | Logged AI prompts, raw outputs, latency, and validation status |
+| `ai_proposals` | Persisted AI action proposals, preview hashes, and confirmation status |
+| `suppliers` | Supplier master records (`code`, `name`, contact details) |
+| `supplier_skus` | Supplier-to-SKU procurement lead times |
+| `purchase_orders` | Purchase orders (`po_number`, `supplier_id`, `status`, `version`) |
+| `purchase_order_lines` | PO line items with `ordered_qty`, `expected_arrival_time`, and `receipt_id` |
+| `order_communications` | Saved subject, message and communication metadata linked to an order |
+
+Migrations use **Alembic** (`alembic upgrade head`). The current working tree adds procurement at `f687c3d2319e` and order communications at `546766cdc4f5`. These migrations and the matching runtime grants must be released together before the hosted deployment can use those tables. **MySQL 8** is the primary target; PostgreSQL is optional.
 
 ---
 
@@ -112,12 +181,27 @@ npm run build
 - **Idempotent receive**: `POST /receipts/{id}/receive` checks `status == RECEIVED` after locking and returns `200` before version checks.
 - **Concurrency**: `sku_locks` + `READ COMMITTED` + `version` optimistic locking serialize competing confirms, adjustments, and receives.
 
+### Edge-case behavior
+- **Last units of on-hand**: Competing confirmed orders are sorted deterministically by priority (`HIGH > MED > LOW`), then `confirmed_at`, `order_number`, and `line_id`; the higher-ranked order claims the remaining on-hand units while lower-ranked orders fall back to inbound receipts or backorder.
+- **Receipt edit or delay after allocations exist**: Updating a receipt's quantity or `expected_arrival_time` recomputes all affected SKUs, updating `promised_ship_date` and opening `DELAYED_RECEIPT` or `LATE_PROMISE` exceptions when `original_eta < current_eta`.
+- **Canceled receipt that was already used**: Canceling a `PLANNED` or `IN_TRANSIT` receipt removes its supply, recomputes affected orders (moving lines to other supply or backorder), and opens a `CANCELED_RECEIPT` exception.
+- **Partial allocation completed when inbound arrives**: When a new receipt is created or received into on-hand, `recompute_skus` re-allocates open demand so previously backordered or partially allocated lines are filled and their `BACKORDER` exceptions resolve.
+- **Order edits after confirmation**: Editing quantities, lines, `priority`, `preferred_location_id`, or `requested_ship_date` on a confirmed/partially shipped order increments `version` and recomputes allocations, promised dates, and exceptions in the same transaction.
+- **Order cancel releasing supply**: Canceling an order removes its allocations and recomputes the affected SKUs so freed on-hand or inbound supply is immediately re-allocated to other open orders.
+- **Rapid edits and re-running allocation**: `sku_locks` (`SELECT ... FOR UPDATE`) combined with optimistic `version` checks serialize concurrent mutations per SKU, and `recompute_skus` is idempotent so re-running allocation produces identical plans.
+
 ---
 
 ## AI Features & Safety
-- **Prompts & Schemas**: Documented in [docs/AI_DESIGN.md](docs/AI_DESIGN.md).
-- **Resilience**: 3 retries (`0.5s, 1s, 2s` + jitter), 5-failure/30s circuit breaker (`503`), per-user token bucket (`429` + `Retry-After`).
-- **Safety**: Dry-run preview in rolled-back savepoint (`db.begin_nested()`); confirm verifies `entity_versions` and resulting plans (`409` on mismatch); all calls logged in `ai_interactions`.
+
+| Capability | Prompt and grounding | Persistence and safety |
+|---|---|---|
+| Planner note to proposed action | Requests typed JSON, resolves order/receipt/SKU references against the database, and validates supported action parameters. | Preview runs in a rolled-back savepoint. Confirm checks selected actions, entity versions, and preview hash. Generation and preview alone do not apply an action. |
+| Exception summary | Uses order, supply allocation and exception context to explain the current plan and suggest next steps. | Advisory output. Any operational change requires a separate authorized planner action. |
+| Customer communication draft | Uses order and line details to draft an update. Review shipment timing, location, risks, alternatives and next-update time yourself: the draft context does not consistently supply all those facts. | Generate, edit, regenerate, copy, or explicitly save to order history. No email or external message is sent. The local implementation permits signed-in Support users to save communications, even though they cannot run operational planner actions. |
+| SKU shortage insights | Computes results from active demand and current line plans. Direct stock and receipt grounding is incomplete; cross-check recommendations against the Supply screens. | Advisory only; generation does not adjust stock, orders, or receipts. |
+
+Prompt and schema references: [AI design](docs/AI_DESIGN.md), [AI schemas](backend/app/schemas/ai.py), [proposal service](backend/app/services/ai_proposals.py), and [summary and draft services](backend/app/services/ai_summary.py). The original AI flows use a retry policy, rate limit and circuit breaker. Successful calls for the two newer features are distinguishable by prompt version in AI interactions, but do not yet have separate interaction types. Do not assume every failed provider call is logged.
 
 ---
 
@@ -131,15 +215,18 @@ npm run build
 | Orders, State Machine, Recompute | `backend/app/models/orders.py`, `backend/app/services/order_state.py`, `backend/app/services/orders.py`, `backend/app/services/planning.py` |
 | Exceptions, Planner Actions, Audit Log | `backend/app/models/exceptions.py`, `backend/app/services/exceptions.py`, `backend/app/services/actions.py`, `backend/app/routers/exceptions.py` |
 | Order Search, Filters, Sort, Pagination | `backend/app/repositories/order_search.py`, `backend/app/routers/orders.py` |
-| AI Proposals & Exception Summary | `backend/app/ai/provider.py`, `backend/app/ai/resilience.py`, `backend/app/services/ai_proposals.py`, `backend/app/services/ai_summary.py`, `backend/app/routers/ai.py` |
+| AI Proposals, Exception Summary, Customer Draft & Shortage Insights | `backend/app/ai/provider.py`, `backend/app/ai/resilience.py`, `backend/app/services/ai_proposals.py`, `backend/app/services/ai_summary.py`, `backend/app/routers/ai.py` |
 | Seed Data | `backend/scripts/seed.py` |
 | Frontend (Orders & Supply) | `frontend/src/pages/OrdersListPage.tsx`, `frontend/src/pages/OrderDetailPage.tsx`, `frontend/src/pages/SupplyPage.tsx` |
+| Frontend (Exceptions, AI, Audit, Dashboard, SKUs, Locations) | `frontend/src/pages/ExceptionsPage.tsx`, `frontend/src/pages/AiReviewPage.tsx`, `frontend/src/pages/AuditLogPage.tsx`, `frontend/src/pages/DashboardPage.tsx`, `frontend/src/pages/SkusPage.tsx`, `frontend/src/pages/SkuDetailPage.tsx`, `frontend/src/pages/LocationsPage.tsx`, `frontend/src/pages/LocationDetailPage.tsx` |
 
 ---
 
-## Tradeoffs & Next Steps
-- **Tradeoffs**: In-process rate limiter/breaker and stub bearer auth keep the stack minimal; `sku_locks` serializes per-SKU writes cleanly at moderate throughput.
-- **Next Steps**: Complete Phase 9C frontend pages (SKUs, Locations, Exceptions Queue, AI Review, Audit Log) and run live browser E2E verification.
+## Tradeoffs, limitations and future scope
+
+- **Implemented:** deterministic allocation and ATP, transaction/version guards, idempotent mutations, the two core AI flows, and local procurement and newer AI workflows as described above.
+- **Known limitations:** one process owns the in-memory AI rate limiter and circuit breaker; hosted reviewer credentials are shared by role rather than individual accounts; free hosting can cold-start and the AI provider can throttle. Review generated text before using it, and do not put sensitive customer data in prompts.
+- **Future scope:** per-line procurement confirmation, partial receiving, receipt-to-PO status synchronization, lead-time-based promising, smaller page components, and broader automated browser coverage.
 
 ## Sample Data
 - `O-2002`: SKU-1004, 6 on-hand, promised `T`, no exception.
@@ -157,3 +244,15 @@ npm run build
 ## AI Provider Setup
 - Default is `AI_PROVIDER=mock` (deterministic, no key required).
 - To switch to a live OpenAI-compatible provider, set `AI_PROVIDER=openai`, `AI_API_KEY`, `AI_MODEL`, and `AI_BASE_URL` in `.env`, then run `python -m scripts.ai_smoke` from `backend/`.
+
+
+## Procurement Module — Stretch (beyond the brief)
+
+- **Suppliers & Lead Times**: `/api/v1/suppliers` manages supplier profiles and SKU-specific procurement lead times (`supplier_skus`).
+- **Purchase Orders**: `/api/v1/purchase-orders` supports POs (`DRAFT -> APPROVED -> ORDERED -> SUPPLIER_CONFIRMED; eligible states can be CANCELED`) with optimistic concurrency (`version`) and `Idempotency-Key` protection. Confirming a PO automatically generates linked inbound `Receipt`s via `SupplyService.create_receipt`.
+- **UI**: Accessible from the **Procurement** sidebar entry (`/procurement`) with `Purchase Orders` and `Suppliers` tabs.
+- **Known Limitations**: Receiving a receipt does not update the purchase order status; confirmation applies one quantity and date to all lines; and the UI creates single-line purchase orders.
+
+### Customer Message Draft & SKU Shortage Insights
+- **Customer Message Draft** (`POST /api/v1/ai/orders/{id}/customer-message`, `prompt_version="customer_message_v1"`): Builds deterministic order facts (line SKU, requested/allocated/backordered, planned location, allocation sources, promised date, open exceptions, risk sentences, options, and next update date). If the AI output omits any receipt or location code from the facts, a deterministic `Details:` section is appended. Support and Planner can save approved messages via `POST /api/v1/orders/{id}/communications`.
+- **SKU Shortage Insights** (`POST /api/v1/ai/shortage-insights`, `prompt_version="shortage_insights_v1"`): Aggregates deterministic backordered demand (`CONFIRMED`, `FULFILLING`, `PARTIALLY_SHIPPED`), line-scoped exceptions, on-hand balances, and open receipts (`PLANNED`, `IN_TRANSIT`) with deterministic recommendations (pull forward, rebalance, reprioritize). AI is used only to reword recommendations, validated by Pydantic, falling back to deterministic text on failure while still logging to `ai_interactions` under feature `EXCEPTION_SUMMARY`.

@@ -331,15 +331,13 @@ def attach_deterministic_summary_data(validated: Any, facts: dict[str, Any]) -> 
                 ),
                 expected_benefit="May reduce backordered quantity or improve promised date.",
                 limitations=(
-                    "Subject to single-location-per-line rule "
-                    "and backend strict-improvement check."
+                    "Subject to single-location-per-line rule and backend strict-improvement check."
                 ),
                 category="EXECUTABLE",
                 action_type="REASSIGN_LOCATION",
                 params={
                     "suggested_reason": (
-                        f"AI-assisted reassignment to {alt['location']} "
-                        f"for {order['order_number']}"
+                        f"AI-assisted reassignment to {alt['location']} for {order['order_number']}"
                     )
                 },
             )

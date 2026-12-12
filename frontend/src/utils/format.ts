@@ -72,3 +72,24 @@ export function formatEnumLabel(value: string): string {
     .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ""))
     .join(" ");
 }
+
+const FALLBACK_TZS = [
+  "America/New_York",
+  "America/Chicago",
+  "America/Los_Angeles",
+  "Europe/London",
+  "Asia/Kolkata",
+  "UTC",
+];
+
+export function getTimezoneOptions(): { value: string; label: string }[] {
+  const intlAny = Intl as unknown as { supportedValuesOf?: (k: string) => string[] };
+  const zones =
+    typeof intlAny.supportedValuesOf === "function"
+      ? intlAny.supportedValuesOf("timeZone")
+      : FALLBACK_TZS;
+  return zones.map((tz) => {
+    const city = tz.split("/").pop()?.replace(/_/g, " ") ?? tz;
+    return { value: tz, label: `${city} (${tz})` };
+  });
+}

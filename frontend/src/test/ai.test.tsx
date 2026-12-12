@@ -147,3 +147,19 @@ describe("AiReviewPage", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("aiFlowReducer preview error handling", () => {
+  it("transitions to error state on GENERATE_ERROR when in preview state", () => {
+    const previewState = aiFlowReducer(
+      aiFlowReducer(initialAiFlowState, { type: "GENERATE_START" }),
+      { type: "GENERATE_SUCCESS", proposal: sampleProposal },
+    );
+    expect(previewState.status).toBe("preview");
+    const errState = aiFlowReducer(previewState, {
+      type: "GENERATE_ERROR",
+      message: "Preview failed",
+    });
+    expect(errState.status).toBe("error");
+    expect(errState.errorMessage).toBe("Preview failed");
+  });
+});

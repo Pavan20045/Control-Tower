@@ -13,7 +13,13 @@ export const catalogApi = baseApi.injectEndpoints({
     }),
     createSku: builder.mutation<
       Sku,
-      { sku_code: string; name: string; lead_time_days: number; idempotencyKey: string }
+      {
+        sku_code: string;
+        name: string;
+        uom?: string;
+        lead_time_days: number;
+        idempotencyKey: string;
+      }
     >({
       query: ({ idempotencyKey, ...body }) => ({
         url: "/skus",

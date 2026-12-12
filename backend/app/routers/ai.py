@@ -13,10 +13,12 @@ from app.models.ai import AiInteraction, AiProposal
 from app.schemas.ai import (
     AIInteractionResponse,
     AIProposalResponse,
+    CustomerMessageDraftResponse,
     ExceptionSummaryResponse,
     PlannerNoteRequest,
     ProposalConfirmRequest,
     ProposalPreviewRequest,
+    ShortageInsightsResponse,
 )
 from app.services.ai_proposals import (
     confirm_proposal,
@@ -191,3 +193,25 @@ def list_interactions(
         .limit(page_size)
     )
     return [AIInteractionResponse.model_validate(i) for i in db.scalars(stmt)]
+
+
+@router.post("/orders/{order_id}/customer-message", response_model=CustomerMessageDraftResponse)
+def generate_order_customer_message(
+    order_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> CustomerMessageDraftResponse:
+    from app.services.ai_summary import generate_customer_message
+
+    return generate_customer_message(db, order_id, user)
+
+
+@router.post("/shortage-insights", response_model=ShortageInsightsResponse)
+def get_shortage_insights(
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+    sku_id: int | None = Query(default=None),
+) -> ShortageInsightsResponse:
+    from app.services.ai_summary import generate_shortage_insights
+
+    return generate_shortage_insights(db, user, sku_id=sku_id)
