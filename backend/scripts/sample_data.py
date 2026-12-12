@@ -1,10 +1,10 @@
 LOCATIONS = [
-    ("NJ", "New Jersey DC", "America/New_York"),
-    ("TX", "Texas DC", "America/Chicago"),
-    ("CA", "California DC", "America/Los_Angeles"),
+    ("BOM", "Mumbai DC", "Asia/Kolkata"),
+    ("DEL", "Delhi DC", "Asia/Kolkata"),
+    ("BLR", "Bengaluru DC", "Asia/Kolkata"),
 ]
 
-# (sku_num, name, uom, lead_time_days, (nj_qty, tx_qty, ca_qty))
+# (sku_num, name, uom, lead_time_days, (bom_qty, del_qty, blr_qty))
 SKUS = [
     (1001, "Wireless Mouse", "each", 7, (50, 30, 0)),
     (1002, "Mechanical Keyboard", "each", 10, (20, 0, 15)),
@@ -25,10 +25,10 @@ SKUS = [
 
 # (code, sku_num, loc_code, qty, eta_offset_days, in_transit)
 RECEIPTS = [
-    ("R-101", 1004, "NJ", 40, 5, True),
-    ("R-102", 1008, "TX", 30, 6, False),
-    ("R-103", 1007, "NJ", 25, 8, False),
-    ("R-104", 1013, "TX", 20, -3, True),
+    ("R-101", 1004, "BOM", 40, 5, True),
+    ("R-102", 1008, "DEL", 30, 6, False),
+    ("R-103", 1007, "BOM", 25, 8, False),
+    ("R-104", 1013, "DEL", 20, -3, True),
 ]
 
 # (order_number, customer, priority, req_offset_days_or_None, lines, confirm, order_pref_loc)
@@ -55,11 +55,11 @@ ORDERS = [
     ("O-4002", "Globex Corp", "MED", 14, [(1007, 4, None)], True, None),
     ("O-4003", "Hooli", "HIGH", 6, [(1007, 12, None)], True, None),
     ("O-5001", "Pied Piper", "MED", 10, [(1008, 20, None)], True, None),
-    ("O-5002", "Vandelay Imports", "LOW", None, [(1008, 5, "CA")], True, None),
+    ("O-5002", "Vandelay Imports", "LOW", None, [(1008, 5, "BLR")], True, None),
     ("O-6001", "Cyberdyne", "MED", 5, [(1013, 15, None)], True, None),
     ("O-7001", "Initech", "MED", 3, [(1002, 25, None)], True, None),
     ("O-8001", "Stark Industries", "HIGH", 5, [(1006, 40, None)], True, None),
     ("O-9001", "Hooli", "LOW", None, [(1003, 10, None)], False, None),
     ("O-9002", "Umbrella Logistics", "MED", 12, [(1004, 50, None)], False, None),
-    ("O-9003", "Soylent Foods", "HIGH", None, [(1006, 5, None), (1010, 5, None)], False, "TX"),
+    ("O-9003", "Soylent Foods", "HIGH", None, [(1006, 5, None), (1010, 5, None)], False, "DEL"),
 ]

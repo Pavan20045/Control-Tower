@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta
 
 from fastapi.testclient import TestClient
 
-from app.core.clock import today_utc
+from app.core.clock import today_business
 
 PLANNER = {"Authorization": "Bearer planner-token"}
 SUPPORT = {"Authorization": "Bearer support-token"}
@@ -89,8 +89,8 @@ def test_backorder_exception_created_then_resolved_by_new_receipt(client: TestCl
 
 def test_late_promise_exception_when_promise_after_requested(client: TestClient) -> None:
     sku_id, loc_id = _seed_sku_loc(client, "LP", 0)
-    eta = today_utc() + timedelta(days=5)
-    req = today_utc() + timedelta(days=2)
+    eta = today_business() + timedelta(days=5)
+    req = today_business() + timedelta(days=2)
     client.post(
         "/api/v1/receipts",
         json={
@@ -109,8 +109,8 @@ def test_late_promise_exception_when_promise_after_requested(client: TestClient)
 
 def test_delayed_receipt_exception_after_eta_moved_later(client: TestClient) -> None:
     sku_id, loc_id = _seed_sku_loc(client, "DR", 0)
-    eta1 = today_utc() + timedelta(days=2)
-    eta2 = today_utc() + timedelta(days=5)
+    eta1 = today_business() + timedelta(days=2)
+    eta2 = today_business() + timedelta(days=5)
     rec = client.post(
         "/api/v1/receipts",
         json={
@@ -138,7 +138,7 @@ def test_delayed_receipt_exception_after_eta_moved_later(client: TestClient) -> 
 
 def test_overdue_receipt_flags_delayed(client: TestClient) -> None:
     sku_id, loc_id = _seed_sku_loc(client, "OV", 0)
-    eta = today_utc() - timedelta(days=2)
+    eta = today_business() - timedelta(days=2)
     client.post(
         "/api/v1/receipts",
         json={
@@ -157,7 +157,7 @@ def test_overdue_receipt_flags_delayed(client: TestClient) -> None:
 
 def test_canceled_receipt_exception_when_replan_worse(client: TestClient) -> None:
     sku_id, loc_id = _seed_sku_loc(client, "CR", 0)
-    eta = today_utc() + timedelta(days=2)
+    eta = today_business() + timedelta(days=2)
     rec = client.post(
         "/api/v1/receipts",
         json={
@@ -242,8 +242,8 @@ def test_exceptions_sorted_by_risk_and_filterable(client: TestClient) -> None:
 
 def test_expedite_receipt_improves_promise(client: TestClient) -> None:
     sku_id, loc_id = _seed_sku_loc(client, "EXP", 0)
-    eta = today_utc() + timedelta(days=5)
-    new_eta = today_utc() + timedelta(days=1)
+    eta = today_business() + timedelta(days=5)
+    new_eta = today_business() + timedelta(days=1)
     rec = client.post(
         "/api/v1/receipts",
         json={
@@ -273,8 +273,8 @@ def test_expedite_receipt_improves_promise(client: TestClient) -> None:
 
 def test_expedite_receipt_later_date_returns_422(client: TestClient) -> None:
     sku_id, loc_id = _seed_sku_loc(client, "EXPL", 0)
-    eta = today_utc() + timedelta(days=2)
-    later = today_utc() + timedelta(days=5)
+    eta = today_business() + timedelta(days=2)
+    later = today_business() + timedelta(days=5)
     rec = client.post(
         "/api/v1/receipts",
         json={
@@ -360,8 +360,8 @@ def test_reassign_location_rejected_when_not_better(client: TestClient) -> None:
 
 def test_override_promised_date_keeps_allocation_and_resolves_late(client: TestClient) -> None:
     sku_id, loc_id = _seed_sku_loc(client, "OVR", 0)
-    eta = today_utc() + timedelta(days=5)
-    req = today_utc() + timedelta(days=2)
+    eta = today_business() + timedelta(days=5)
+    req = today_business() + timedelta(days=2)
     client.post(
         "/api/v1/receipts",
         json={

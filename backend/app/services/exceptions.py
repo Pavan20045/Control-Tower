@@ -3,8 +3,9 @@ from datetime import date, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.clock import now_utc, today_utc
+from app.core.clock import BUSINESS_TIMEZONE, business_date, now_utc
 from app.engine.types import SourceType
+from app.models.catalog import Location
 from app.models.exceptions import ExceptionType, OrderException, Severity
 from app.models.orders import Allocation, LinePlan, Order, OrderLine, OrderStatus, Priority
 from app.models.supply import Receipt
@@ -111,7 +112,7 @@ def refresh_exceptions(db: Session, sku_ids: list[int]) -> None:
         return
 
     now = now_utc()
-    today = today_utc()
+    zones = {loc.id: loc.timezone for loc in db.scalars(select(Location))}
 
     existing_rows = db.scalars(
         select(OrderException).where(OrderException.sku_id.in_(unique_skus))
@@ -156,14 +157,17 @@ def refresh_exceptions(db: Session, sku_ids: list[int]) -> None:
         backordered = plan.backordered_qty > 0
 
         line_allocs = allocs_by_line.get(ln.id, [])
-        delayed = any(
-            rec is not None
-            and (
-                rec.expected_arrival_time.date() > rec.original_expected_arrival_time.date()
-                or rec.expected_arrival_time.date() < today
-            )
-            for _, rec in line_allocs
-        )
+        delayed = False
+        for _, rec in line_allocs:
+            if rec is None:
+                continue
+            zone = zones.get(rec.location_id, BUSINESS_TIMEZONE)
+            eta = business_date(rec.expected_arrival_time, zone)
+            if eta > business_date(rec.original_expected_arrival_time, zone) or eta < business_date(
+                now, zone
+            ):
+                delayed = True
+                break
         on_hand_qty = sum(a.qty for a, _ in line_allocs if a.source_type == SourceType.ON_HAND)
         hp_short = ord_obj.priority == Priority.HIGH and on_hand_qty < open_qty
 

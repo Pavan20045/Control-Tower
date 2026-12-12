@@ -9,6 +9,7 @@ import { FormField } from "../components/FormField";
 import { ViewState } from "../components/ViewState";
 import type { AuditLogItem } from "../types/api";
 import { parseApiError } from "../utils/errors";
+import { BUSINESS_TIME_ZONE, parseApiInstant } from "../utils/format";
 import styles from "./AuditLogPage.module.css";
 
 const ENTITY_OPTIONS = [
@@ -64,18 +65,22 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 function formatDateParts(iso: string): { date: string; time: string } {
-  const d = new Date(iso);
+  const d = parseApiInstant(iso);
+  if (!d) return { date: "-", time: "-" };
   return {
     date: new Intl.DateTimeFormat("en-GB", {
       day: "2-digit",
       month: "short",
       year: "numeric",
+      timeZone: BUSINESS_TIME_ZONE,
     }).format(d),
-    time: new Intl.DateTimeFormat("en-US", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: true,
-    }).format(d),
+    time:
+      new Intl.DateTimeFormat("en-US", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+        timeZone: BUSINESS_TIME_ZONE,
+      }).format(d) + " IST",
   };
 }
 

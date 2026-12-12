@@ -1,9 +1,9 @@
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.core.clock import now_utc, today_utc
+from app.core.clock import BUSINESS_TIMEZONE, business_date, now_utc
 from app.engine.allocation import allocate_sku
 from app.engine.atp import compute_atp_buckets
 from app.engine.types import (
@@ -32,6 +32,7 @@ def _load_sku_inputs(
     sku_id: int,
     include_draft_order_id: int | None = None,
     for_update: bool = False,
+    at: datetime | None = None,
 ) -> tuple[
     list[LocationInput],
     list[OnHandInput],
@@ -39,8 +40,14 @@ def _load_sku_inputs(
     list[OrderLineInput],
     dict[int, int],
 ]:
+    at = at if at is not None else now_utc()
+    locations = list(db.scalars(select(Location)))
+    zones = {loc.id: loc.timezone for loc in locations}
     locs = [
-        LocationInput(location_id=loc.id, code=loc.code) for loc in db.scalars(select(Location))
+        LocationInput(
+            location_id=loc.id, code=loc.code, local_today=business_date(at, loc.timezone)
+        )
+        for loc in locations
     ]
     oh = [
         OnHandInput(sku_id=b.sku_id, location_id=b.location_id, qty=b.on_hand_qty)
@@ -53,7 +60,9 @@ def _load_sku_inputs(
             sku_id=r.sku_id,
             location_id=r.location_id,
             qty=r.quantity,
-            eta_date=r.expected_arrival_time.date(),
+            eta_date=business_date(
+                r.expected_arrival_time, zones.get(r.location_id, BUSINESS_TIMEZONE)
+            ),
             status=r.status.value,
         )
         for r in db.scalars(select(Receipt).where(Receipt.sku_id == sku_id))
@@ -102,10 +111,10 @@ def recompute_skus(db: Session, sku_ids: list[int]) -> None:
         assert sid in locked, f"SKU {sid} must be locked via lock_skus before recompute_skus"
 
     db.flush()
-    today = today_utc()
     now = now_utc()
+    today = business_date(now)
     for sku_id in unique_skus:
-        locs, oh, recs, lines, line_to_order = _load_sku_inputs(db, sku_id, for_update=True)
+        locs, oh, recs, lines, line_to_order = _load_sku_inputs(db, sku_id, for_update=True, at=now)
         plans, allocs = allocate_sku(today, sku_id, locs, oh, recs, lines)
 
         db.execute(delete(Allocation).where(Allocation.sku_id == sku_id))
@@ -147,11 +156,14 @@ def preview_order(
 ) -> dict[int, EngineLinePlan]:
     """Compute in-memory line plans for a DRAFT order without writing to the DB."""
     db.flush()
-    today = today_utc()
+    now = now_utc()
+    today = business_date(now)
     sku_ids = sorted({ln.sku_id for ln in order_lines if ln.canceled_at is None})
     result: dict[int, EngineLinePlan] = {}
     for sku_id in sku_ids:
-        locs, oh, recs, lines, _ = _load_sku_inputs(db, sku_id, include_draft_order_id=order.id)
+        locs, oh, recs, lines, _ = _load_sku_inputs(
+            db, sku_id, include_draft_order_id=order.id, at=now
+        )
         plans, _ = allocate_sku(today, sku_id, locs, oh, recs, lines)
         order_line_ids = {ln.id for ln in order_lines if ln.sku_id == sku_id}
         for p in plans:
@@ -162,5 +174,6 @@ def preview_order(
 
 def get_atp(db: Session, sku_id: int, location_id: int) -> list[tuple[date, int]]:
     """Return time-phased cumulative ATP buckets for (sku_id, location_id)."""
-    locs, oh, recs, lines, _ = _load_sku_inputs(db, sku_id)
-    return compute_atp_buckets(today_utc(), sku_id, location_id, locs, oh, recs, lines)
+    now = now_utc()
+    locs, oh, recs, lines, _ = _load_sku_inputs(db, sku_id, at=now)
+    return compute_atp_buckets(business_date(now), sku_id, location_id, locs, oh, recs, lines)

@@ -1,12 +1,12 @@
 import json
 import re
-from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.auth import User
+from app.core.clock import BUSINESS_TIMEZONE, warehouse_days_later, warehouse_time
 from app.core.db_identifiers import identifier_in, identifier_matches
 from app.models.catalog import Location, Sku
 from app.models.exceptions import OrderException
@@ -26,7 +26,9 @@ from app.services.supply import SupplyService
 
 def build_planner_context(db: Session, note: str) -> str:
     """Build JSON context of locations, active receipts, and mentioned + active orders."""
-    locs = [loc.code for loc in db.scalars(select(Location).order_by(Location.code))]
+    locations = list(db.scalars(select(Location).order_by(Location.code)))
+    locs = [loc.code for loc in locations]
+    zone_for_location = {loc.id: loc.timezone for loc in locations}
     mentioned = {m.lstrip("#") for m in re.findall(r"#?([A-Za-z0-9_-]+)", note)}
     named_receipts = (
         list(db.scalars(select(Receipt).where(identifier_in(db, Receipt.receipt_code, mentioned))))
@@ -49,7 +51,10 @@ def build_planner_context(db: Session, note: str) -> str:
                 {
                     "receipt_code": r.receipt_code,
                     "status": r.status.value,
-                    "eta": r.expected_arrival_time.isoformat(),
+                    "eta": warehouse_time(
+                        r.expected_arrival_time,
+                        zone_for_location.get(r.location_id, BUSINESS_TIMEZONE),
+                    ).isoformat(),
                 }
             )
     named_orders = (
@@ -187,7 +192,12 @@ def apply_one_action(db: Session, act: dict[str, Any], user: User, proposal_id: 
     if atype == AIActionType.DELAY_RECEIPT:
         rec = db.get(Receipt, act["receipt_id"])
         assert rec is not None
-        new_eta = rec.expected_arrival_time + timedelta(days=int(act.get("days") or 0))
+        loc = db.get(Location, rec.location_id)
+        new_eta = warehouse_days_later(
+            rec.expected_arrival_time,
+            int(act.get("days") or 0),
+            loc.timezone if loc else BUSINESS_TIMEZONE,
+        )
         SupplyService(db).update_receipt(
             rec.id,
             ReceiptUpdate(expected_arrival_time=new_eta, reason=reason, version=rec.version),
@@ -196,7 +206,12 @@ def apply_one_action(db: Session, act: dict[str, Any], user: User, proposal_id: 
     elif atype == AIActionType.EXPEDITE_RECEIPT:
         rec = db.get(Receipt, act["receipt_id"])
         assert rec is not None
-        new_eta = rec.expected_arrival_time - timedelta(days=int(act.get("days") or 0))
+        loc = db.get(Location, rec.location_id)
+        new_eta = warehouse_days_later(
+            rec.expected_arrival_time,
+            -int(act.get("days") or 0),
+            loc.timezone if loc else BUSINESS_TIMEZONE,
+        )
         PlannerActionService(db).expedite_receipt(
             ExpediteReceiptRequest(
                 receipt_id=rec.id,

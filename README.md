@@ -233,7 +233,7 @@ Prompt and schema references: [AI design](docs/AI_DESIGN.md), [AI schemas](backe
 - `O-2004`: SKU-1004, 30 allocated, 5 backordered, `BACKORDER` + `LATE_PROMISE`.
 - `O-3001` / `O-3002`: SKU-1011 tie-break (`O-3001` 3, `O-3002` 1 + 2 `BACKORDER`).
 - `O-4001` / `O-4003` / `O-4002`: SKU-1007 after `R-103` cancel (`O-4001` 4 on-hand; `O-4003` 1 + 11 `BACKORDER`/`CANCELED_RECEIPT`/`HIGH_PRIORITY_SHORTAGE`/`LATE_PROMISE`; `O-4002` 0 + 4 `BACKORDER`/`CANCELED_RECEIPT`/`LATE_PROMISE`).
-- `O-5001` / `O-5002`: SKU-1008 (`O-5001` 20 from delayed `R-102` at TX, `LATE_PROMISE` + `DELAYED_RECEIPT`; `O-5002` 5 at preferred CA).
+- `O-5001` / `O-5002`: SKU-1008 (`O-5001` 20 from delayed `R-102` at DEL, `LATE_PROMISE` + `DELAYED_RECEIPT`; `O-5002` 5 at preferred BLR).
 - `O-6001`: SKU-1013, 8 on-hand + 7 from overdue `R-104`, `DELAYED_RECEIPT`.
 - `O-7001`: SKU-1002, 20 allocated + 5 `BACKORDER`, manual override `T+3` resolves `LATE_PROMISE`.
 - `O-8001`: SKU-1006, 15 allocated + 25 `BACKORDER`, `HIGH_PRIORITY_SHORTAGE` + `BACKORDER` + `LATE_PROMISE`.
@@ -254,3 +254,7 @@ Prompt and schema references: [AI design](docs/AI_DESIGN.md), [AI schemas](backe
 ### Customer Message Draft & SKU Shortage Insights
 - **Customer Message Draft** (`POST /api/v1/ai/orders/{id}/customer-message`, `prompt_version="customer_message_v1"`): Builds deterministic order facts (line SKU, requested/allocated/backordered, planned location, allocation sources, promised date, open exceptions, risk sentences, options, and next update date). If the AI output omits any receipt or location code from the facts, a deterministic `Details:` section is appended. Support and Planner can save approved messages via `POST /api/v1/orders/{id}/communications`.
 - **SKU Shortage Insights** (`POST /api/v1/ai/shortage-insights`, `prompt_version="shortage_insights_v1"`): Aggregates deterministic backordered demand (`CONFIRMED`, `FULFILLING`, `PARTIALLY_SHIPPED`), line-scoped exceptions, on-hand balances, and open receipts (`PLANNED`, `IN_TRANSIT`) with deterministic recommendations (pull forward, rebalance, reprioritize). AI is used only to reword recommendations, validated by Pydantic, falling back to deterministic text on failure while still logging to `ai_interactions` under feature `EXCEPTION_SUMMARY`.
+
+### Business time and warehouse locations
+
+The demo ships from Mumbai (BOM), Delhi (DEL), and Bengaluru (BLR). The default business timezone is `Asia/Kolkata`; the browser displays timestamp instants in IST. Fulfillment days use the relevant warehouse timezone, and an order-level date without a warehouse uses IST. Requested and promised ship dates are calendar dates and are not timezone-converted. Timestamp instants (including receipt and purchase-order ETAs) are stored in UTC. API integrations should send an explicit offset; legacy offset-less API values are interpreted as UTC. The location migration updates the three known warehouse records in place without shifting historical dates or timestamps. Existing local MySQL snapshots that previously used a non-UTC server timezone may already contain a mix of local wall-clock values and UTC; those historical values are not automatically reinterpreted or rewritten.

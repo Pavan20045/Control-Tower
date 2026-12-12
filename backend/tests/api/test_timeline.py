@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 
 from fastapi.testclient import TestClient
 
-from app.core.clock import today_utc
+from app.core.clock import today_business
 
 PLANNER = {"Authorization": "Bearer planner-token"}
 SUPPORT = {"Authorization": "Bearer support-token"}
@@ -30,7 +30,7 @@ def test_sku_timeline_supply_demand_and_backorders(client: TestClient) -> None:
         },
         headers={**PLANNER, "Idempotency-Key": "tl-oh"},
     )
-    eta = today_utc() + timedelta(days=3)
+    eta = today_business() + timedelta(days=3)
     client.post(
         "/api/v1/receipts",
         json={

@@ -2,7 +2,7 @@ from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
 
-from app.core.clock import today_utc
+from app.core.clock import today_business
 
 PLANNER = {"Authorization": "Bearer planner-token"}
 SUPPORT = {"Authorization": "Bearer support-token"}
@@ -30,7 +30,7 @@ def _seed_search_data(client: TestClient) -> None:
         },
         headers={**PLANNER, "Idempotency-Key": "srch-oh"},
     )
-    today = today_utc()
+    today = today_business()
     orders = [
         ("ORD-100", "Alpha Corp", "HIGH", today + timedelta(days=1), True),
         ("ORD-200", "Beta_Inc", "MED", today + timedelta(days=5), True),
@@ -79,7 +79,7 @@ def test_filters_single_and_combined(client: TestClient) -> None:
 
 def test_date_fields_filtering(client: TestClient) -> None:
     _seed_search_data(client)
-    today = today_utc()
+    today = today_business()
     assert (
         client.get(
             f"/api/v1/orders?date_field=created&date_from={today}&date_to={today}",

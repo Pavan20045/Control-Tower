@@ -9,7 +9,7 @@ import { ViewState } from "../../components/ViewState";
 import { useIdempotentKey } from "../../hooks/useIdempotentMutation";
 import type { Receipt, ReceiptStatus } from "../../types/api";
 import { parseApiError } from "../../utils/errors";
-import { formatDateTime, formatNumber } from "../../utils/format";
+import { formatDateTime, formatNumber, resolveTimeZone } from "../../utils/format";
 import { selectIsPlanner } from "../auth/authSlice";
 import { useGetLocationsQuery, useGetSkusQuery } from "../catalog/catalogApi";
 import { CreateReceiptDialog, EditReceiptDialog } from "./ReceiptDialogs";
@@ -192,6 +192,9 @@ export function ReceiptsTab() {
       {editTarget && (
         <EditReceiptDialog
           receipt={editTarget}
+          timeZone={resolveTimeZone(
+            locations.find((l) => l.id === editTarget.location_id)?.timezone,
+          )}
           onClose={() => setEditTarget(null)}
           onConflict={refetch}
         />

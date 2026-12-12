@@ -9,7 +9,7 @@ from app.services.ai_proposals import create_proposal
 
 SMOKE_NOTE = (
     "Vendor confirmed R-102 slips by 5 days. "
-    "Can we move order O-5002 to NJ? Customer wants partial."
+    "Can we move order O-5002 to BOM? Customer wants partial."
 )
 
 

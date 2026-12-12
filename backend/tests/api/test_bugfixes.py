@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.clock import today_utc
+from app.core.clock import today_business
 from app.core.database import get_db
 from app.main import app
 from app.models.audit import AuditLog
@@ -204,7 +204,7 @@ def test_concurrent_confirm_and_stock_removal_no_overallocation(
 
 def test_unreceived_overdue_receipt_cannot_be_shipped(client: TestClient) -> None:
     sku_id, loc_id = _seed(client, "3", 0)
-    eta = today_utc() - timedelta(days=2)
+    eta = today_business() - timedelta(days=2)
     client.post(
         "/api/v1/receipts",
         json={

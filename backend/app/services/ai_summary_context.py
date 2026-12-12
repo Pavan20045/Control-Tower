@@ -3,6 +3,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.clock import BUSINESS_TIMEZONE, business_date
+from app.engine.reasons import current_location_reason
 from app.engine.types import SourceType
 from app.models.catalog import Location, Sku
 from app.models.exceptions import OrderException
@@ -86,7 +88,11 @@ def build_summary_facts(
                     ln.manual_promised_date.isoformat() if ln.manual_promised_date else None
                 ),
                 "manual_override_reason": ln.manual_override_reason,
-                "promise_reason": plan.promise_reason if plan else None,
+                "promise_reason": current_location_reason(
+                    plan.promise_reason, loc.code if loc else None
+                )
+                if plan
+                else None,
                 "inbound_sources": [
                     {
                         "receipt_code": rec_by_id[a.receipt_id].receipt_code,
@@ -168,8 +174,9 @@ def build_summary_facts(
     for r in sku_receipts:
         sku = skus.get(r.sku_id)
         loc = locs.get(r.location_id)
-        orig_d = r.original_expected_arrival_time.date()
-        curr_d = r.expected_arrival_time.date()
+        zone = loc.timezone if loc else BUSINESS_TIMEZONE
+        orig_d = business_date(r.original_expected_arrival_time, zone)
+        curr_d = business_date(r.expected_arrival_time, zone)
         receipt_info.append(
             {
                 "receipt_code": r.receipt_code,

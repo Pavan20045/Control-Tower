@@ -1,5 +1,3 @@
-from datetime import datetime, timezone
-
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -19,10 +17,6 @@ from app.schemas.supply import (
 from app.services.audit import record_audit
 from app.services.exceptions import flag_canceled_receipt_exceptions
 from app.services.planning import recompute_skus
-
-
-def _utc_now() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class SupplyService:

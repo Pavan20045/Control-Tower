@@ -1,12 +1,50 @@
 import { describe, expect, it } from "vitest";
 import { getAllowedOrderActions } from "../features/orders/orderSelectors";
 import { parseApiError } from "../utils/errors";
-import { formatDateOnly, formatNumber, formatPlural } from "../utils/format";
+import {
+  dateOfInstant,
+  formatDateOnly,
+  formatDateTime,
+  formatNumber,
+  formatPlural,
+  fromDateTimeInput,
+  getTimezoneOptions,
+  parseApiInstant,
+  toDateTimeInput,
+} from "../utils/format";
 
 describe("format utils", () => {
   it("formats DATE strings without timezone shift", () => {
     expect(formatDateOnly("2026-10-12")).toBe("Oct 12, 2026");
     expect(formatDateOnly(null)).toBe("—");
+  });
+
+  it("renders legacy UTC and explicit offsets as the same IST instant across midnight", () => {
+    expect(toDateTimeInput("2026-12-16T18:45:00")).toBe("2026-12-17T00:15");
+    expect(toDateTimeInput("2026-12-17T00:15:00+05:30")).toBe("2026-12-17T00:15");
+    expect(dateOfInstant("2026-12-16T18:45:00Z")).toBe("2026-12-17");
+    expect(formatDateTime("2026-12-16T18:45:00Z")).toMatch(/Dec 17.*12:15.*AM IST/);
+    expect(parseApiInstant("2026-12-16")).toBeNull();
+    expect(formatDateOnly("2026-12-16")).toBe("Dec 16, 2026");
+  });
+
+  it("converts warehouse times exactly, including offset and DST handling", () => {
+    expect(fromDateTimeInput("2026-12-17T00:15")).toBe("2026-12-16T18:45:00.000Z");
+    expect(fromDateTimeInput("2026-12-17T09:00", "America/Los_Angeles")).toBe(
+      "2026-12-17T17:00:00.000Z",
+    );
+    expect(toDateTimeInput("2026-12-17T17:00:00Z", "America/Los_Angeles")).toBe("2026-12-17T09:00");
+    expect(() => fromDateTimeInput("2026-03-08T02:30", "America/Los_Angeles")).toThrow();
+    expect(() => fromDateTimeInput("2026-11-01T01:30", "America/Los_Angeles")).toThrow();
+    expect(() => fromDateTimeInput("2026-02-30T12:00")).toThrow();
+  });
+
+  it("offers canonical Asia/Kolkata without the historical alias, retaining other zones", () => {
+    const values = getTimezoneOptions().map(({ value }) => value);
+    expect(values.filter((zone) => zone === "Asia/Kolkata")).toHaveLength(1);
+    expect(values).not.toContain("Asia/Calcutta");
+    expect(values).toContain("America/Los_Angeles");
+    expect(values).toContain("UTC");
   });
 
   it("formats numbers and plurals", () => {

@@ -3,6 +3,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.supply import InventoryTxType, ReceiptStatus
+from app.schemas.timestamps import UtcTimestampInput
 
 
 class InventoryBalanceResponse(BaseModel):
@@ -52,7 +53,7 @@ class ReceiptCreate(BaseModel):
     sku_id: int = Field(gt=0)
     location_id: int = Field(gt=0)
     quantity: int = Field(gt=0)
-    expected_arrival_time: datetime
+    expected_arrival_time: UtcTimestampInput
 
 
 class ReceiptBulkCreate(BaseModel):
@@ -60,7 +61,7 @@ class ReceiptBulkCreate(BaseModel):
 
 
 class ReceiptUpdate(BaseModel):
-    expected_arrival_time: datetime | None = None
+    expected_arrival_time: UtcTimestampInput | None = None
     quantity: int | None = Field(default=None, gt=0)
     reason: str = Field(min_length=1, max_length=500)
     version: int = Field(ge=1)

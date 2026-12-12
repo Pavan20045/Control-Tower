@@ -9,8 +9,10 @@ from sqlalchemy.orm import Session
 from app.ai.provider import extract_json_object, get_ai_provider
 from app.ai.resilience import CircuitBreaker, TokenBucketLimiter, call_with_retry
 from app.core.auth import User
+from app.core.clock import BUSINESS_TIMEZONE, business_date, today_business
 from app.core.config import settings
 from app.core.errors import BadGatewayError, NotFoundError, UnprocessableError
+from app.engine.reasons import current_location_reason
 from app.models.ai import AiDecision, AiFeature, AiInteraction
 from app.models.exceptions import OrderException
 from app.models.orders import Order
@@ -147,7 +149,6 @@ CUSTOMER_MESSAGE_SYSTEM_PROMPT = (
 def _build_customer_message_facts(db: Session, order: Order) -> dict[str, Any]:
     from datetime import timedelta
 
-    from app.core.clock import today_utc
     from app.models.catalog import Location, Sku
     from app.models.orders import Allocation, LinePlan, OrderLine
     from app.models.supply import Receipt
@@ -180,7 +181,12 @@ def _build_customer_message_facts(db: Session, order: Order) -> dict[str, Any]:
         plan = db.scalar(select(LinePlan).where(LinePlan.order_line_id == ln.id))
         allocs = list(db.scalars(select(Allocation).where(Allocation.order_line_id == ln.id)))
         sources: list[dict[str, Any]] = []
-        planned_loc_code: str | None = None
+        planned_loc = (
+            db.get(Location, plan.planned_location_id)
+            if plan and plan.planned_location_id
+            else None
+        )
+        planned_loc_code = planned_loc.code if planned_loc else None
         for a in allocs:
             loc = db.get(Location, a.location_id)
             loc_code = loc.code if loc else f"LOC-{a.location_id}"
@@ -201,7 +207,13 @@ def _build_customer_message_facts(db: Session, order: Order) -> dict[str, Any]:
                 rec = db.get(Receipt, a.receipt_id)
                 rec_code = rec.receipt_code if rec else f"REC-{a.receipt_id}"
                 receipt_codes.add(rec_code)
-                eta_str = a.available_date.isoformat()
+                eta_str = (
+                    business_date(
+                        rec.expected_arrival_time, loc.timezone if loc else BUSINESS_TIMEZONE
+                    )
+                    if rec
+                    else a.available_date
+                ).isoformat()
                 receipt_etas.append(eta_str)
                 sources.append(
                     {
@@ -224,7 +236,9 @@ def _build_customer_message_facts(db: Session, order: Order) -> dict[str, Any]:
                     if plan and plan.promised_ship_date
                     else None
                 ),
-                "promise_reason": plan.promise_reason if plan else None,
+                "promise_reason": current_location_reason(plan.promise_reason, planned_loc_code)
+                if plan
+                else None,
                 "sources": sources,
             }
         )
@@ -233,7 +247,7 @@ def _build_customer_message_facts(db: Session, order: Order) -> dict[str, Any]:
     if has_on_hand:
         options.append("Partial shipment available for currently allocated on-hand units.")
     next_update_date = (
-        min(receipt_etas) if receipt_etas else (today_utc() + timedelta(days=1)).isoformat()
+        min(receipt_etas) if receipt_etas else (today_business() + timedelta(days=1)).isoformat()
     )
     return {
         "order_number": order.order_number,
@@ -458,10 +472,14 @@ def generate_shortage_insights(
             )
         )
         for rec in open_receipts:
-            if min_date is not None and rec.expected_arrival_time.date() > min_date:
+            location = db.get(Location, rec.location_id)
+            eta = business_date(
+                rec.expected_arrival_time, location.timezone if location else BUSINESS_TIMEZONE
+            )
+            if min_date is not None and eta > min_date:
                 recs.append(
                     f"Pull forward receipt {rec.receipt_code} "
-                    f"({rec.quantity} units, ETA {rec.expected_arrival_time.date().isoformat()}) "
+                    f"({rec.quantity} units, ETA {eta.isoformat()}) "
                     f"before {min_date.isoformat()}."
                 )
 

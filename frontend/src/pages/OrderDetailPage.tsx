@@ -27,7 +27,7 @@ import { SkuTimelinePanel } from "../features/orders/SkuTimelinePanel";
 import { useIdempotentKey } from "../hooks/useIdempotentMutation";
 import type { OrderLineDetail } from "../types/api";
 import { parseApiError } from "../utils/errors";
-import { formatDateOnly, formatNumber } from "../utils/format";
+import { formatDateOnly, formatDateTime, formatNumber } from "../utils/format";
 import styles from "./OrderDetailPage.module.css";
 
 export function OrderDetailPage() {
@@ -453,7 +453,7 @@ export function OrderDetailPage() {
           <ul>
             {communications.map((c) => (
               <li key={c.id}>
-                <strong>{c.created_by}</strong> ({formatDateOnly(c.created_at)}): {c.message}
+                <strong>{c.created_by}</strong> ({formatDateTime(c.created_at)}): {c.message}
               </li>
             ))}
           </ul>
@@ -627,7 +627,7 @@ export function OrderDetailPage() {
               <ul style={{ margin: "0.5rem 0 0", paddingLeft: "1.1rem", fontSize: "0.85rem" }}>
                 {communications.slice(0, 3).map((c) => (
                   <li key={c.id} style={{ marginBottom: "0.35rem" }}>
-                    <span>{c.created_by}</span> ({formatDateOnly(c.created_at)}):{" "}
+                    <span>{c.created_by}</span> ({formatDateTime(c.created_at)}):{" "}
                     <span>{c.message.slice(0, 120)}</span>
                   </li>
                 ))}

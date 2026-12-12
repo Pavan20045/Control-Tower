@@ -4,6 +4,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.exceptions import ExceptionType, Severity
+from app.schemas.timestamps import UtcTimestampInput
 
 
 class ExceptionItemResponse(BaseModel):
@@ -44,7 +45,7 @@ class AuditLogResponse(BaseModel):
 class ExpediteReceiptRequest(BaseModel):
     receipt_id: int = Field(gt=0)
     receipt_version: int = Field(ge=1)
-    new_expected_arrival_time: datetime
+    new_expected_arrival_time: UtcTimestampInput
     reason: str = Field(min_length=1, max_length=500)
 
 

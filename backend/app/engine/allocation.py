@@ -21,8 +21,10 @@ def build_sku_buckets(
     sku_id: int,
     on_hand: list[OnHandInput],
     receipts: list[ReceiptInput],
+    locations: list[LocationInput] | None = None,
 ) -> dict[int, list[SupplyBucket]]:
     """Build sorted supply buckets per location_id for a single SKU."""
+    dates = {loc.location_id: loc.local_today for loc in locations or []}
     buckets: dict[int, list[SupplyBucket]] = {}
     for item in on_hand:
         if item.sku_id == sku_id and item.qty > 0:
@@ -32,7 +34,7 @@ def build_sku_buckets(
                     source_type=SourceType.ON_HAND,
                     receipt_id=None,
                     receipt_code=None,
-                    available_date=today,
+                    available_date=dates.get(item.location_id) or today,
                     remaining_qty=item.qty,
                 )
             )
@@ -44,7 +46,7 @@ def build_sku_buckets(
                     source_type=SourceType.RECEIPT,
                     receipt_id=rec.receipt_id,
                     receipt_code=rec.receipt_code,
-                    available_date=max(rec.eta_date, today),
+                    available_date=max(rec.eta_date, dates.get(rec.location_id) or today),
                     remaining_qty=rec.qty,
                 )
             )
@@ -160,7 +162,7 @@ def allocate_sku(
     """Deterministically allocate supply to order lines for a single SKU."""
     locations_by_code = sorted(locations, key=lambda loc: loc.code)
     loc_code_map = {loc.location_id: loc.code for loc in locations_by_code}
-    buckets = build_sku_buckets(today, sku_id, on_hand, receipts)
+    buckets = build_sku_buckets(today, sku_id, on_hand, receipts, locations)
     sku_lines = sorted((ln for ln in lines if ln.sku_id == sku_id), key=_demand_sort_key)
 
     plans: list[LinePlan] = []

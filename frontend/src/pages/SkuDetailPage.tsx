@@ -15,7 +15,7 @@ import { SkuTimelinePanel } from "../features/orders/SkuTimelinePanel";
 import { FormField } from "../components/FormField";
 import { ViewState } from "../components/ViewState";
 import { parseApiError } from "../utils/errors";
-import { formatDateOnly } from "../utils/format";
+import { formatDateTime } from "../utils/format";
 
 export function SkuDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -276,7 +276,7 @@ export function SkuDetailPage() {
                               >
                                 {r.on_hand_qty}
                               </td>
-                              <td style={{ padding: "0.4rem" }}>{formatDateOnly(r.updated_at)}</td>
+                              <td style={{ padding: "0.4rem" }}>{formatDateTime(r.updated_at)}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -325,7 +325,7 @@ export function SkuDetailPage() {
                                 {r.quantity}
                               </td>
                               <td style={{ padding: "0.4rem" }}>
-                                {formatDateOnly(r.expected_arrival_time)}
+                                {formatDateTime(r.expected_arrival_time)}
                               </td>
                               <td style={{ padding: "0.4rem" }}>{r.status}</td>
                             </tr>

@@ -4,7 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from app.core.clock import today_utc
+from app.core.clock import today_business
 from app.models.exceptions import ExceptionType, OrderException
 from app.models.orders import Allocation, LinePlan, Order, OrderLine, OrderStatus
 from app.models.supply import InventoryBalance, InventoryTransaction, Receipt, ReceiptStatus
@@ -61,7 +61,7 @@ def test_seed_is_repeatable_and_covers_all_exception_types(
     assert count_1[0] == 28
     assert count_1[1] == 34
 
-    t = today_utc()
+    t = today_business()
 
     # O-2002: alloc 6 from on-hand, promised T, no exception
     ln2002 = _lines(db_session, _order_by_num(db_session, "O-2002").id)[0]
@@ -134,7 +134,7 @@ def test_seed_is_repeatable_and_covers_all_exception_types(
         ExceptionType.LATE_PROMISE,
     }
 
-    # O-5001: planned at TX, alloc 20 from R-102, promised T+16, LATE_PROMISE + DELAYED_RECEIPT
+    # O-5001: planned at DEL, alloc 20 from R-102, promised T+16, LATE_PROMISE + DELAYED_RECEIPT
     ln5001 = _lines(db_session, _order_by_num(db_session, "O-5001").id)[0]
     lp5001 = _plan(db_session, ln5001.id)
     assert lp5001 is not None and lp5001.allocated_qty == 20
@@ -144,13 +144,13 @@ def test_seed_is_repeatable_and_covers_all_exception_types(
         ExceptionType.DELAYED_RECEIPT,
     }
 
-    # O-5002: planned at CA (preferred), alloc 5, no exception
+    # O-5002: planned at BLR (preferred), alloc 5, no exception
     ln5002 = _lines(db_session, _order_by_num(db_session, "O-5002").id)[0]
     lp5002 = _plan(db_session, ln5002.id)
     assert lp5002 is not None and lp5002.allocated_qty == 5
     assert _open_exc_types(db_session, ln5002.id) == set()
 
-    # O-6001: planned at TX, alloc 15 (8 on-hand + 7 from R-104), promised T, DELAYED_RECEIPT
+    # O-6001: planned at DEL, alloc 15 (8 on-hand + 7 from R-104), promised T, DELAYED_RECEIPT
     ln6001 = _lines(db_session, _order_by_num(db_session, "O-6001").id)[0]
     lp6001 = _plan(db_session, ln6001.id)
     assert lp6001 is not None and lp6001.allocated_qty == 15 and lp6001.promised_ship_date == t

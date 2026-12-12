@@ -4,9 +4,29 @@ import { FormField } from "../../components/FormField";
 import { useIdempotentKey } from "../../hooks/useIdempotentMutation";
 import type { Location, Receipt, Sku } from "../../types/api";
 import { parseApiError } from "../../utils/errors";
+import {
+  fromDateTimeInput,
+  parseApiInstant,
+  resolveTimeZone,
+  timeZoneLabel,
+  toDateTimeInput,
+} from "../../utils/format";
 import { useGetLocationsQuery, useGetSkusQuery } from "../catalog/catalogApi";
 import styles from "../orders/OrderForms.module.css";
 import { useCreateReceiptMutation, useUpdateReceiptMutation } from "./supplyApi";
+
+function convertEta(
+  value: string,
+  timeZone: string,
+  setError: (message: string) => void,
+): string | null {
+  try {
+    return fromDateTimeInput(value, timeZone);
+  } catch (err) {
+    setError(err instanceof Error ? err.message : "Enter a valid arrival time.");
+    return null;
+  }
+}
 
 export function CreateReceiptDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { data: skus = [] } = useGetSkusQuery();
@@ -19,6 +39,7 @@ export function CreateReceiptDialog({ open, onClose }: { open: boolean; onClose:
   const [locId, setLocId] = useState("");
   const [qty, setQty] = useState("1");
   const [eta, setEta] = useState("");
+  const timeZone = resolveTimeZone(locations.find((l) => l.id === Number(locId))?.timezone);
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
   const handleSubmit = async (e: FormEvent) => {
@@ -28,6 +49,8 @@ export function CreateReceiptDialog({ open, onClose }: { open: boolean; onClose:
       setErrMsg("All fields are required and quantity must be > 0.");
       return;
     }
+    const toUtc = convertEta(eta, timeZone, setErrMsg);
+    if (!toUtc) return;
     try {
       await createReceipt({
         body: {
@@ -35,7 +58,7 @@ export function CreateReceiptDialog({ open, onClose }: { open: boolean; onClose:
           sku_id: Number(skuId),
           location_id: Number(locId),
           quantity: Number(qty),
-          expected_arrival_time: eta.length === 16 ? `${eta}:00` : eta,
+          expected_arrival_time: toUtc,
         },
         idempotencyKey: getKey(),
       }).unwrap();
@@ -114,7 +137,7 @@ export function CreateReceiptDialog({ open, onClose }: { open: boolean; onClose:
               }}
             />
           </FormField>
-          <FormField id="cr-eta" label="Expected Arrival">
+          <FormField id="cr-eta" label={"Expected Arrival (" + timeZoneLabel(timeZone) + ")"}>
             <input
               id="cr-eta"
               type="datetime-local"
@@ -141,16 +164,19 @@ export function CreateReceiptDialog({ open, onClose }: { open: boolean; onClose:
 
 export function EditReceiptDialog({
   receipt,
+  timeZone,
   onClose,
   onConflict,
 }: {
   receipt: Receipt;
+  timeZone: string;
   onClose: () => void;
   onConflict: () => void;
 }) {
   const [updateReceipt, { isLoading }] = useUpdateReceiptMutation();
   const [qty, setQty] = useState(String(receipt.quantity));
-  const [eta, setEta] = useState(receipt.expected_arrival_time.slice(0, 16));
+  const originalWallTime = toDateTimeInput(receipt.expected_arrival_time, timeZone);
+  const [eta, setEta] = useState(originalWallTime);
   const [reason, setReason] = useState("");
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
@@ -161,12 +187,17 @@ export function EditReceiptDialog({
       setErrMsg("Quantity > 0, arrival time, and reason are required.");
       return;
     }
+    const toUtc =
+      eta === originalWallTime
+        ? parseApiInstant(receipt.expected_arrival_time)?.toISOString()
+        : convertEta(eta, timeZone, setErrMsg);
+    if (!toUtc) return;
     try {
       await updateReceipt({
         id: receipt.id,
         body: {
           quantity: Number(qty),
-          expected_arrival_time: eta.length === 16 ? `${eta}:00` : eta,
+          expected_arrival_time: toUtc,
           reason: reason.trim(),
           version: receipt.version,
         },
@@ -196,7 +227,7 @@ export function EditReceiptDialog({
             onChange={(e) => setQty(e.target.value)}
           />
         </FormField>
-        <FormField id="er-eta" label="Expected Arrival">
+        <FormField id="er-eta" label={"Expected Arrival (" + timeZoneLabel(timeZone) + ")"}>
           <input
             id="er-eta"
             type="datetime-local"

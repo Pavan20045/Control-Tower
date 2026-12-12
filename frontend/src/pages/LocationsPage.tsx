@@ -30,7 +30,7 @@ export function LocationsPage() {
 
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
-  const [timezone, setTimezone] = useState("America/New_York");
+  const [timezone, setTimezone] = useState("Asia/Kolkata");
   const [touched, setTouched] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());

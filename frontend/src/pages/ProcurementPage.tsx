@@ -17,7 +17,14 @@ import {
   useTransitionPurchaseOrderMutation,
 } from "../features/procurement/procurementApi";
 import { parseApiError } from "../utils/errors";
-import { formatDateOnly } from "../utils/format";
+import {
+  dateOfInstant,
+  formatDateOnly,
+  fromDateTimeInput,
+  resolveTimeZone,
+  timeZoneLabel,
+  todayInTimeZone,
+} from "../utils/format";
 
 export function ProcurementPage() {
   const isPlanner = useSelector(selectIsPlanner);
@@ -39,6 +46,8 @@ export function ProcurementPage() {
   );
   const { data: skus = [] } = useGetSkusQuery();
   const { data: locs = [] } = useGetLocationsQuery();
+  const zoneFor = (id: number | undefined) =>
+    resolveTimeZone(locs.find((l) => l.id === id)?.timezone);
 
   const [createSupplier, { isLoading: creatingSup }] = useCreateSupplierMutation();
   const [createPo, { isLoading: creatingPo }] = useCreatePurchaseOrderMutation();
@@ -55,15 +64,17 @@ export function ProcurementPage() {
   const [poSkuId, setPoSkuId] = useState("");
   const [poLocId, setPoLocId] = useState("");
   const [poQty, setPoQty] = useState("10");
-  const [poEta, setPoEta] = useState(() => new Date().toISOString().slice(0, 10));
+  const [poEta, setPoEta] = useState("");
+  const poTimeZone = zoneFor(Number(poLocId));
   const [poErr, setPoErr] = useState<string | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<{
     id: number;
     poNumber: string;
     version: number;
+    timeZone: string;
   } | null>(null);
   const [confirmQty, setConfirmQty] = useState("10");
-  const [confirmEta, setConfirmEta] = useState(() => new Date().toISOString().slice(0, 10));
+  const [confirmEta, setConfirmEta] = useState("");
   const [confirmReason, setConfirmReason] = useState("");
   const [confirmErr, setConfirmErr] = useState<string | null>(null);
 
@@ -229,7 +240,9 @@ export function ProcurementPage() {
                     </td>
                     <td style={{ textAlign: "right", padding: "0.5rem" }}>{p.lines.length}</td>
                     <td style={{ padding: "0.5rem" }}>
-                      {p.lines[0] ? formatDateOnly(p.lines[0].expected_arrival_time) : "—"}
+                      {p.lines[0]
+                        ? formatDateOnly(dateOfInstant(p.lines[0].expected_arrival_time))
+                        : "—"}
                     </td>
                     {isPlanner && (
                       <td
@@ -260,15 +273,17 @@ export function ProcurementPage() {
                           <button
                             type="button"
                             onClick={() => {
+                              const timeZone = zoneFor(p.lines[0]?.location_id);
                               setConfirmTarget({
                                 id: p.id,
                                 poNumber: p.po_number,
                                 version: p.version,
+                                timeZone,
                               });
                               setConfirmQty(String(p.lines[0]?.ordered_qty ?? 10));
                               setConfirmEta(
-                                p.lines[0]?.expected_arrival_time.slice(0, 10) ??
-                                  new Date().toISOString().slice(0, 10),
+                                dateOfInstant(p.lines[0]?.expected_arrival_time, timeZone) ||
+                                  todayInTimeZone(timeZone),
                               );
                               setConfirmReason("");
                               setConfirmErr(null);
@@ -369,7 +384,10 @@ export function ProcurementPage() {
                     sku_id: Number(poSkuId),
                     location_id: Number(poLocId),
                     ordered_qty: qty,
-                    expected_arrival_time: `${poEta}T12:00:00`,
+                    expected_arrival_time: fromDateTimeInput(
+                      (poEta || todayInTimeZone(poTimeZone)) + "T12:00",
+                      poTimeZone,
+                    ),
                   },
                 ],
                 idempotencyKey: crypto.randomUUID(),
@@ -435,11 +453,14 @@ export function ProcurementPage() {
               onChange={(e) => setPoQty(e.target.value)}
             />
           </FormField>
-          <FormField label="Expected Arrival" id="po-eta">
+          <FormField
+            label={"Expected Arrival (12:00 " + timeZoneLabel(poTimeZone) + ")"}
+            id="po-eta"
+          >
             <input
               id="po-eta"
               type="date"
-              value={poEta}
+              value={poEta || todayInTimeZone(poTimeZone)}
               onChange={(e) => setPoEta(e.target.value)}
             />
           </FormField>
@@ -475,7 +496,10 @@ export function ProcurementPage() {
                 version: confirmTarget.version,
                 reason: confirmReason.trim(),
                 confirmed_qty: qty,
-                expected_arrival_time: `${confirmEta}T12:00:00Z`,
+                expected_arrival_time: fromDateTimeInput(
+                  confirmEta + "T12:00",
+                  confirmTarget.timeZone,
+                ),
                 idempotencyKey: crypto.randomUUID(),
               }).unwrap();
               setConfirmTarget(null);
@@ -496,7 +520,9 @@ export function ProcurementPage() {
             />
           </label>
           <label>
-            Expected Arrival Date
+            {"Expected Arrival Date (12:00 " +
+              timeZoneLabel(confirmTarget?.timeZone ?? poTimeZone) +
+              ")"}
             <input
               type="date"
               value={confirmEta}

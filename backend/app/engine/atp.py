@@ -22,7 +22,7 @@ def compute_atp_buckets(
     confirmed_lines = [ln for ln in lines if not ln.is_draft]
     _, allocations = allocate_sku(today, sku_id, locations, on_hand, receipts, confirmed_lines)
 
-    buckets = build_sku_buckets(today, sku_id, on_hand, receipts)
+    buckets = build_sku_buckets(today, sku_id, on_hand, receipts, locations)
     loc_buckets = buckets.get(location_id, [])
     if not loc_buckets:
         return []

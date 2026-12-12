@@ -2,6 +2,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.errors import NotFoundError
+from app.engine.reasons import current_location_reason
+from app.models.catalog import Location
 from app.models.exceptions import OrderException
 from app.models.orders import OrderStatus
 from app.repositories.orders import OrderRepository
@@ -77,6 +79,15 @@ def fetch_order_detail(db: Session, order_id: int) -> OrderDetailResponse:
         ]
     else:
         plans_map = repo.get_line_plans(order_id)
+        location_ids = {p.planned_location_id for p in plans_map.values() if p.planned_location_id}
+        location_codes = (
+            {
+                loc.id: loc.code
+                for loc in db.scalars(select(Location).where(Location.id.in_(location_ids)))
+            }
+            if location_ids
+            else {}
+        )
         line_responses = [
             OrderLineDetailResponse(
                 id=ln.id,
@@ -97,7 +108,10 @@ def fetch_order_detail(db: Session, order_id: int) -> OrderDetailResponse:
                         allocated_qty=plans_map[ln.id].allocated_qty,
                         backordered_qty=plans_map[ln.id].backordered_qty,
                         promised_ship_date=plans_map[ln.id].promised_ship_date,
-                        promise_reason=plans_map[ln.id].promise_reason,
+                        promise_reason=current_location_reason(
+                            plans_map[ln.id].promise_reason,
+                            location_codes.get(plans_map[ln.id].planned_location_id or 0),
+                        ),
                         is_preview=False,
                     )
                     if ln.id in plans_map

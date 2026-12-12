@@ -5,9 +5,9 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.clock import today_utc
+from app.core.clock import BUSINESS_TIMEZONE, business_date, now_utc
 from app.core.errors import NotFoundError
-from app.models.catalog import Sku
+from app.models.catalog import Location, Sku
 from app.models.orders import Allocation, LinePlan, Order, OrderLine, OrderStatus
 from app.models.supply import InventoryBalance, Receipt, ReceiptStatus
 
@@ -36,12 +36,14 @@ def get_sku_timeline(
     if not db.get(Sku, sku_id):
         raise NotFoundError(f"SKU {sku_id} not found")
 
-    today = today_utc()
+    now = now_utc()
+    zones = {loc.id: loc.timezone for loc in db.scalars(select(Location))}
     loc_filter = set(location_ids) if location_ids else None
     raw_events: list[tuple[int, date | None, int, int, TimelineEvent]] = []
 
     # 1. On-hand
     for bal in db.scalars(select(InventoryBalance).where(InventoryBalance.sku_id == sku_id)):
+        today = business_date(now, zones.get(bal.location_id, BUSINESS_TIMEZONE))
         if loc_filter is not None and bal.location_id not in loc_filter:
             continue
         raw_events.append(
@@ -68,7 +70,8 @@ def get_sku_timeline(
             continue
         if rec.status == ReceiptStatus.RECEIVED:
             continue
-        ev_date = max(rec.expected_arrival_time.date(), today)
+        zone = zones.get(rec.location_id, BUSINESS_TIMEZONE)
+        ev_date = max(business_date(rec.expected_arrival_time, zone), business_date(now, zone))
         counted_qty = 0 if rec.status == ReceiptStatus.CANCELED else rec.quantity
         raw_events.append(
             (

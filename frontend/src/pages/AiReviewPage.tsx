@@ -363,7 +363,7 @@ export function AiReviewPage() {
             {
               title: "Reassign an order",
               sub: "Explore alternative warehouses",
-              prompt: "Move order O-5002 to NJ",
+              prompt: "Move order O-5002 to BOM",
             },
             {
               title: "Partial shipment",

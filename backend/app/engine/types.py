@@ -12,6 +12,7 @@ class SourceType(str, Enum):
 class LocationInput:
     location_id: int
     code: str
+    local_today: date | None = None
 
 
 @dataclass(frozen=True)

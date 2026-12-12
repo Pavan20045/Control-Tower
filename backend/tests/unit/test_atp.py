@@ -4,7 +4,7 @@ from app.engine.atp import compute_atp_buckets
 from app.engine.types import LocationInput, OnHandInput, OrderLineInput, ReceiptInput
 
 TODAY = date(2026, 10, 10)
-LOCS = [LocationInput(1, "NJ")]
+LOCS = [LocationInput(1, "BOM")]
 
 
 def test_atp_buckets_after_allocation() -> None:

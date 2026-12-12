@@ -7,6 +7,13 @@ import { useIdempotentKey } from "../../hooks/useIdempotentMutation";
 import type { ExceptionSummary, StructuredRecommendation } from "../../types/api";
 import { parseApiError } from "../../utils/errors";
 import {
+  formatDateTime,
+  fromDateTimeInput,
+  resolveTimeZone,
+  timeZoneLabel,
+} from "../../utils/format";
+import { useGetLocationsQuery } from "../catalog/catalogApi";
+import {
   useGetOrderQuery,
   useShipOrderMutation,
   useSplitShipmentMutation,
@@ -28,6 +35,7 @@ export function ExpediteReceiptDialog({
 }) {
   const { data: order } = useGetOrderQuery(orderId);
   const { data: receipts = [] } = useGetReceiptsQuery({});
+  const { data: locations = [] } = useGetLocationsQuery();
   const [expedite, { isLoading }] = useExpediteReceiptMutation();
   const { getKey, renewKey } = useIdempotentKey();
 
@@ -43,6 +51,9 @@ export function ExpediteReceiptDialog({
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
   const selected = lineReceipts.find((r) => r.id === Number(receiptId));
+  const zoneFor = (id: number | undefined) =>
+    resolveTimeZone(locations.find((l) => l.id === id)?.timezone);
+  const timeZone = zoneFor(selected?.location_id);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -51,11 +62,18 @@ export function ExpediteReceiptDialog({
       setErrMsg("Select a receipt, new earlier arrival time, and reason.");
       return;
     }
+    let expectedArrival: string;
+    try {
+      expectedArrival = fromDateTimeInput(newEta, timeZone);
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : "Enter a valid arrival time.");
+      return;
+    }
     try {
       await expedite({
         receipt_id: selected.id,
         receipt_version: selected.version,
-        new_expected_arrival_time: newEta.length === 16 ? `${newEta}:00` : newEta,
+        new_expected_arrival_time: expectedArrival,
         reason: reason.trim(),
         idempotencyKey: getKey(),
       }).unwrap();
@@ -86,12 +104,13 @@ export function ExpediteReceiptDialog({
             <option value="">Select receipt</option>
             {lineReceipts.map((r) => (
               <option key={r.id} value={r.id}>
-                {r.receipt_code} (ETA: {r.expected_arrival_time.slice(0, 16)})
+                {r.receipt_code} (ETA:{" "}
+                {formatDateTime(r.expected_arrival_time, zoneFor(r.location_id))})
               </option>
             ))}
           </select>
         </FormField>
-        <FormField id="exp-eta" label="New Earlier Arrival">
+        <FormField id="exp-eta" label={"New Earlier Arrival (" + timeZoneLabel(timeZone) + ")"}>
           <input
             id="exp-eta"
             type="datetime-local"

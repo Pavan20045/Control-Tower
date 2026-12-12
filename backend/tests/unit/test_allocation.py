@@ -11,7 +11,7 @@ from app.engine.types import (
 )
 
 TODAY = date(2026, 10, 10)
-LOCS = [LocationInput(1, "NJ"), LocationInput(2, "TX")]
+LOCS = [LocationInput(1, "BOM"), LocationInput(2, "DEL")]
 
 
 def _line(
@@ -44,7 +44,7 @@ def test_single_line_on_hand() -> None:
     assert plans[0].allocated_qty == 4
     assert plans[0].backordered_qty == 0
     assert plans[0].promised_ship_date == TODAY
-    assert plans[0].promise_reason == "Available from on-hand at NJ"
+    assert plans[0].promise_reason == "Available from on-hand at BOM"
     assert len(allocs) == 1
     assert allocs[0].source_type == SourceType.ON_HAND
 
@@ -83,7 +83,7 @@ def test_partial_backorder_no_receipts() -> None:
     assert plans[0].allocated_qty == 3
     assert plans[0].backordered_qty == 2
     assert plans[0].promised_ship_date is None
-    assert "3 of 5 allocated at NJ; 2 backordered" in plans[0].promise_reason
+    assert "3 of 5 allocated at BOM; 2 backordered" in plans[0].promise_reason
 
 
 def test_on_hand_plus_receipt_promise_uses_receipt_date_and_reason() -> None:
@@ -124,7 +124,7 @@ def test_overdue_receipt_available_today() -> None:
 
 
 def test_preferred_location_honored_even_if_other_is_earlier() -> None:
-    rec_tx = ReceiptInput(1, "R-TX", 1, 2, 10, date(2026, 10, 15), "PLANNED")
+    rec_tx = ReceiptInput(1, "R-DEL", 1, 2, 10, date(2026, 10, 15), "PLANNED")
     plans, _ = allocate_sku(
         TODAY, 1, LOCS, [OnHandInput(1, 1, 10)], [rec_tx], [_line(1, open_qty=5, pref=2)]
     )
@@ -136,7 +136,7 @@ def test_no_preference_picks_earliest_full_location_then_code() -> None:
     plans, _ = allocate_sku(
         TODAY, 1, LOCS, [OnHandInput(1, 1, 5), OnHandInput(1, 2, 5)], [], [_line(1, open_qty=5)]
     )
-    assert plans[0].planned_location_id == 1  # NJ < TX
+    assert plans[0].planned_location_id == 1  # BOM < DEL
 
 
 def test_no_full_location_picks_max_allocatable() -> None:

@@ -3,6 +3,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.procurement import PurchaseOrderStatus
+from app.schemas.timestamps import UtcTimestampInput
 
 
 class SupplierSkuInput(BaseModel):
@@ -52,7 +53,7 @@ class PurchaseOrderLineInput(BaseModel):
     sku_id: int
     location_id: int
     ordered_qty: int = Field(gt=0)
-    expected_arrival_time: datetime
+    expected_arrival_time: UtcTimestampInput
 
 
 class PurchaseOrderLineResponse(BaseModel):
@@ -78,7 +79,7 @@ class PurchaseOrderTransitionRequest(BaseModel):
     version: int
     reason: str | None = Field(default=None, max_length=500)
     confirmed_qty: int | None = Field(default=None, gt=0)
-    expected_arrival_time: datetime | None = None
+    expected_arrival_time: UtcTimestampInput | None = None
 
 
 class PurchaseOrderResponse(BaseModel):

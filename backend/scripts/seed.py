@@ -1,11 +1,11 @@
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, time, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from app.core.auth import Role, User
-from app.core.clock import today_utc
+from app.core.clock import as_utc_naive, today_business, warehouse_zone
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.database import engine as default_engine
@@ -37,8 +37,8 @@ SEED_USER = User(username="seed", role=Role.PLANNER)
 
 
 def _eta_dt(days_offset: int) -> datetime:
-    d = today_utc() + timedelta(days=days_offset)
-    return datetime.combine(d, time(12, 0), tzinfo=timezone.utc)
+    d = today_business() + timedelta(days=days_offset)
+    return as_utc_naive(datetime.combine(d, time(12), tzinfo=warehouse_zone()))
 
 
 def reset_database(db: Session, engine: Engine) -> None:
@@ -53,7 +53,7 @@ def seed_database(db: Session, engine: Engine) -> None:
         raise RuntimeError(f"Refusing to seed when environment={settings.environment!r}")
 
     reset_database(db, engine)
-    today = today_utc()
+    today = today_business()
 
     loc_svc = LocationService(db)
     sku_svc = SkuService(db)
@@ -70,14 +70,14 @@ def seed_database(db: Session, engine: Engine) -> None:
     db.flush()
 
     skus = {}
-    for num, name, _uom, lead_days, (nj_q, tx_q, ca_q) in SKUS:
+    for num, name, _uom, lead_days, (bom_q, del_q, blr_q) in SKUS:
         sku = sku_svc.create_sku(
             SkuCreate(sku_code=f"SKU-{num}", name=name, lead_time_days=lead_days),
             SEED_USER,
         )
         skus[num] = sku
         db.flush()
-        for loc_code, qty in (("NJ", nj_q), ("TX", tx_q), ("CA", ca_q)):
+        for loc_code, qty in (("BOM", bom_q), ("DEL", del_q), ("BLR", blr_q)):
             if qty > 0:
                 inv_svc.adjust_inventory(
                     InventoryAdjustRequest(

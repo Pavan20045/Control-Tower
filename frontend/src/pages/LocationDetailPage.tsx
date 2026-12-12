@@ -12,7 +12,7 @@ import { useGetInventoryQuery, useGetReceiptsQuery } from "../features/supply/su
 import { FormField } from "../components/FormField";
 import { ViewState } from "../components/ViewState";
 import { parseApiError } from "../utils/errors";
-import { formatDateOnly } from "../utils/format";
+import { formatDateTime } from "../utils/format";
 
 export function LocationDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -232,7 +232,7 @@ export function LocationDetailPage() {
                               >
                                 {r.on_hand_qty}
                               </td>
-                              <td style={{ padding: "0.4rem" }}>{formatDateOnly(r.updated_at)}</td>
+                              <td style={{ padding: "0.4rem" }}>{formatDateTime(r.updated_at)}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -280,7 +280,7 @@ export function LocationDetailPage() {
                                 {r.quantity}
                               </td>
                               <td style={{ padding: "0.4rem" }}>
-                                {formatDateOnly(r.expected_arrival_time)}
+                                {formatDateTime(r.expected_arrival_time)}
                               </td>
                               <td style={{ padding: "0.4rem" }}>{r.status}</td>
                             </tr>

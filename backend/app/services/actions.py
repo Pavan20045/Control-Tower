@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.auth import User
-from app.core.clock import today_utc
+from app.core.clock import business_date, today_business
 from app.core.errors import ConflictError, NotFoundError, UnprocessableError
 from app.engine.allocation import allocate_sku
 from app.engine.types import OrderLineInput
@@ -132,7 +132,7 @@ class PlannerActionService:
             )
             for ln in eng_lines
         ]
-        prop_plans, _ = allocate_sku(today_utc(), line.sku_id, locs, oh, recs, modified_lines)
+        prop_plans, _ = allocate_sku(today_business(), line.sku_id, locs, oh, recs, modified_lines)
         prop_plan = next((p for p in prop_plans if p.line_id == line.id), None)
         prop_bo = prop_plan.backordered_qty if prop_plan else cur_bo
         prop_date = prop_plan.promised_ship_date if prop_plan else None
@@ -249,7 +249,6 @@ class PlannerActionService:
         self, order_id: int, line_id: int, location_id: int
     ) -> dict[str, Any]:
         """Read-only in-memory preview of supply and allocation at a candidate location."""
-        from app.core.clock import today_utc
         from app.engine.allocation import allocate_sku
         from app.engine.types import SourceType
         from app.models.catalog import Location
@@ -307,7 +306,7 @@ class PlannerActionService:
             for ln in lines_in
         ]
         plans, allocs = allocate_sku(
-            today_utc(), line.sku_id, locs_in, oh_in, rec_in, patched_lines
+            today_business(), line.sku_id, locs_in, oh_in, rec_in, patched_lines
         )
         plan = next((p for p in plans if p.line_id == line_id), None)
         ln_allocs = [a for a in allocs if a.line_id == line_id]
@@ -325,7 +324,9 @@ class PlannerActionService:
             "receipts": [
                 {
                     "receipt_code": r.receipt_code,
-                    "expected_arrival_date": r.expected_arrival_time.date().isoformat(),
+                    "expected_arrival_date": business_date(
+                        r.expected_arrival_time, loc.timezone
+                    ).isoformat(),
                     "quantity": r.quantity,
                 }
                 for r in recs

@@ -8,7 +8,7 @@ import { useGetExceptionsQuery } from "../features/exceptions/exceptionsApi";
 import { useGetOrdersQuery } from "../features/orders/ordersApi";
 import { useGetReceiptsQuery } from "../features/supply/supplyApi";
 import { ViewState } from "../components/ViewState";
-import { formatDateOnly } from "../utils/format";
+import { dateOfInstant, formatDateOnly, todayInTimeZone } from "../utils/format";
 import styles from "./DashboardPage.module.css";
 
 const STATUS_COLORS: Record<string, string> = {
@@ -57,11 +57,11 @@ export function DashboardPage() {
   const highExcs = openExcs.filter((e) => e.severity === "HIGH" || e.severity === "CRITICAL");
   const receipts = receiptsQuery.data ?? [];
   const activeReceipts = receipts.filter((r) => ["PLANNED", "IN_TRANSIT"].includes(r.status));
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = todayInTimeZone();
   const delayedReceipts = activeReceipts.filter(
     (r) =>
-      r.expected_arrival_time.slice(0, 10) < todayIso ||
-      r.expected_arrival_time.slice(0, 10) > r.original_expected_arrival_time.slice(0, 10),
+      dateOfInstant(r.expected_arrival_time) < todayIso ||
+      dateOfInstant(r.expected_arrival_time) > dateOfInstant(r.original_expected_arrival_time),
   );
 
   const statusCounts = orders.reduce<Record<string, number>>((acc, o) => {
@@ -274,7 +274,7 @@ export function DashboardPage() {
                   <span>
                     {r.receipt_code} — {r.status}
                   </span>
-                  <span>{formatDateOnly(r.expected_arrival_time.slice(0, 10))}</span>
+                  <span>{formatDateOnly(dateOfInstant(r.expected_arrival_time))}</span>
                 </Link>
               ))}
             </div>

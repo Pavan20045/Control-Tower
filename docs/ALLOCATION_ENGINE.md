@@ -23,15 +23,15 @@ The engine (`app/engine/allocation.py`, `app/engine/atp.py`, `app/engine/reasons
 ## 2. Worked Example (1 SKU, 2 Locations, 3 Orders)
 
 **Inputs (`today = 2026-10-10`):**
-- Locations: `(1, "NJ")`, `(2, "TX")`
-- On-hand: `(sku=1, NJ, 5)`
-- Receipts: `R-101` (`NJ, qty=5, eta=2026-10-12, PLANNED`), `R-102` (`TX, qty=10, eta=2026-10-15, IN_TRANSIT`)
+- Locations: `(1, "BOM")`, `(2, "DEL")`
+- On-hand: `(sku=1, BOM, 5)`
+- Receipts: `R-101` (`BOM, qty=5, eta=2026-10-12, PLANNED`), `R-102` (`DEL, qty=10, eta=2026-10-15, IN_TRANSIT`)
 - Orders:
   - Line 1 (`ORD-1`, `HIGH`, `confirmed=09:00`, `open_qty=4`, `pref=None`)
   - Line 2 (`ORD-2`, `MED`, `confirmed=08:00`, `open_qty=4`, `pref=None`)
   - Line 3 (`ORD-3`, `LOW`, `confirmed=10:00`, `open_qty=5`, `pref=1`)
 
 **Outputs:**
-- **Line 1** (`HIGH` wins): `NJ`, `allocated=4`, `backordered=0`, `promised=2026-10-10`, `"Available from on-hand at NJ"` -> Allocation: `(ON_HAND, NJ, 4, 2026-10-10)`
-- **Line 2** (`MED` next, `NJ` finishes `2026-10-12` < `TX` `2026-10-15`): `NJ`, `allocated=4`, `backordered=0`, `promised=2026-10-12`, `"Waiting for inbound R-101 arriving Oct 12"` -> Allocations: `(ON_HAND, NJ, 1, 2026-10-10)`, `(RECEIPT R-101, NJ, 3, 2026-10-12)`
-- **Line 3** (`LOW`, `pref=NJ`): `NJ` has 2 left on `R-101` -> `allocated=2`, `backordered=3`, `promised=None`, `"2 of 5 allocated at NJ; 3 backordered (no supply scheduled)"` -> Allocation: `(RECEIPT R-101, NJ, 2, 2026-10-12)`
+- **Line 1** (`HIGH` wins): `BOM`, `allocated=4`, `backordered=0`, `promised=2026-10-10`, `"Available from on-hand at BOM"` -> Allocation: `(ON_HAND, BOM, 4, 2026-10-10)`
+- **Line 2** (`MED` next, `BOM` finishes `2026-10-12` < `DEL` `2026-10-15`): `BOM`, `allocated=4`, `backordered=0`, `promised=2026-10-12`, `"Waiting for inbound R-101 arriving Oct 12"` -> Allocations: `(ON_HAND, BOM, 1, 2026-10-10)`, `(RECEIPT R-101, BOM, 3, 2026-10-12)`
+- **Line 3** (`LOW`, `pref=BOM`): `BOM` has 2 left on `R-101` -> `allocated=2`, `backordered=3`, `promised=None`, `"2 of 5 allocated at BOM; 3 backordered (no supply scheduled)"` -> Allocation: `(RECEIPT R-101, BOM, 2, 2026-10-12)`

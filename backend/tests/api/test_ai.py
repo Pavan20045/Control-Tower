@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.provider import ProviderTransientError
 from app.ai.resilience import CircuitBreaker, TokenBucketLimiter, call_with_retry
-from app.core.clock import today_utc
+from app.core.clock import now_utc
 from app.core.errors import RateLimitError, ServiceUnavailableError
 from app.models.ai import AiDecision, AiInteraction
 from app.models.audit import AuditLog
@@ -28,12 +28,12 @@ def _seed_ai_scenario(client: TestClient) -> tuple[int, int, int, int]:
     ).json()
     loc1 = client.post(
         "/api/v1/locations",
-        json={"code": "TX", "name": "Texas"},
+        json={"code": "DEL", "name": "Delhi"},
         headers={**PLANNER, "Idempotency-Key": "ai-l1"},
     ).json()
     loc2 = client.post(
         "/api/v1/locations",
-        json={"code": "NJ", "name": "New Jersey"},
+        json={"code": "BOM", "name": "Mumbai"},
         headers={**PLANNER, "Idempotency-Key": "ai-l2"},
     ).json()
     client.post(
@@ -47,7 +47,7 @@ def _seed_ai_scenario(client: TestClient) -> tuple[int, int, int, int]:
         },
         headers={**PLANNER, "Idempotency-Key": "ai-oh"},
     )
-    # NJ has 4 on-hand + PO-23 arriving day 6 (total 9)
+    # BOM has 4 on-hand + PO-23 arriving day 6 (total 9)
     client.post(
         "/api/v1/receipts",
         json={
@@ -59,7 +59,7 @@ def _seed_ai_scenario(client: TestClient) -> tuple[int, int, int, int]:
         },
         headers={**PLANNER, "Idempotency-Key": "ai-rec-nj"},
     )
-    # TX has PO-22 arriving day 3; if delayed by 5 days -> day 8 (worse than NJ day 6)
+    # DEL has PO-22 arriving day 3; if delayed by 5 days -> day 8 (worse than BOM day 6)
     rec = client.post(
         "/api/v1/receipts",
         json={
@@ -98,7 +98,7 @@ def test_planner_note_parse_preview_and_confirm(client: TestClient, db_session: 
 
     res = client.post(
         "/api/v1/ai/proposals",
-        json={"note": "PO-22 slips by 5 days, move order A104 to NJ, customer wants partial"},
+        json={"note": "PO-22 slips by 5 days, move order A104 to BOM, customer wants partial"},
         headers={**PLANNER, "Idempotency-Key": "ai-p1"},
     )
     assert res.status_code == 201
@@ -141,7 +141,7 @@ def test_preview_subset_sets_edited_decision(client: TestClient, db_session: Ses
     _seed_ai_scenario(client)
     prop = client.post(
         "/api/v1/ai/proposals",
-        json={"note": "PO-22 slips by 5 days, move order A104 to NJ"},
+        json={"note": "PO-22 slips by 5 days, move order A104 to BOM"},
         headers={**PLANNER, "Idempotency-Key": "ai-psub"},
     ).json()
     prev = client.post(
@@ -188,15 +188,15 @@ def test_proposal_changed_plan_returns_409(
 ) -> None:
     _seed_ai_scenario(client)
     # Set today to future so receipt is overdue, or advance today between preview & confirm
-    base_today = today_utc()
-    monkeypatch.setattr("app.services.planning.today_utc", lambda: base_today)
+    base_today = now_utc()
+    monkeypatch.setattr("app.services.planning.now_utc", lambda: base_today)
     prop = client.post(
         "/api/v1/ai/proposals",
         json={"note": "PO-22 slips by 2 days"},
         headers={**PLANNER, "Idempotency-Key": "ai-cp-1"},
     ).json()
     # Advance today past the receipt ETA so resulting plan date differs from preview
-    monkeypatch.setattr("app.services.planning.today_utc", lambda: base_today + timedelta(days=10))
+    monkeypatch.setattr("app.services.planning.now_utc", lambda: base_today + timedelta(days=10))
     conf = client.post(
         f"/api/v1/ai/proposals/{prop['id']}/confirm",
         json={"action_indices": prop["selected_indices"], "preview_hash": prop["preview_hash"]},
@@ -213,7 +213,7 @@ def test_one_failing_action_rolls_back_all(client: TestClient, db_session: Sessi
 
     prop = client.post(
         "/api/v1/ai/proposals",
-        json={"note": "PO-22 slips by 5 days, move order A104 to NJ"},
+        json={"note": "PO-22 slips by 5 days, move order A104 to BOM"},
         headers={**PLANNER, "Idempotency-Key": "ai-rb-1"},
     ).json()
 
@@ -652,7 +652,7 @@ def test_customer_message_o2001_split_and_stub_fallback(
     ).json()["id"]
     loc_id = client.post(
         "/api/v1/locations",
-        json={"code": "NJ-CM", "name": "NJ CM DC", "timezone": "UTC"},
+        json={"code": "BOM-CM", "name": "BOM CM DC", "timezone": "UTC"},
         headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "cm-loc-1"},
     ).json()["id"]
     client.post(
@@ -701,7 +701,7 @@ def test_customer_message_o2001_split_and_stub_fallback(
     )
     assert r_mock.status_code == 200
     msg = r_mock.json()["message"]
-    assert "NJ-CM" in msg
+    assert "BOM-CM" in msg
     assert "R-101" in msg
     assert "4" in msg and "2" in msg
     assert "Risk:" in msg
@@ -724,7 +724,7 @@ def test_customer_message_o2001_split_and_stub_fallback(
     assert r_stub.status_code == 200
     stub_msg = r_stub.json()["message"]
     assert "Details:" in stub_msg
-    assert "NJ-CM" in stub_msg
+    assert "BOM-CM" in stub_msg
     assert "R-101" in stub_msg
 
 
@@ -741,7 +741,7 @@ def test_shortage_insights_scoped_exceptions_and_fulfilling(client: TestClient) 
     ).json()["id"]
     loc_id = client.post(
         "/api/v1/locations",
-        json={"code": "NJ-SC", "name": "NJ SC", "timezone": "UTC"},
+        json={"code": "BOM-SC", "name": "BOM SC", "timezone": "UTC"},
         headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "sc-loc-1"},
     ).json()["id"]
     client.post(
