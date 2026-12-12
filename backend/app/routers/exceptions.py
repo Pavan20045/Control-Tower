@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.auth import User, get_current_user, require_planner
+from app.core.auth import User, get_current_user, get_demo_reader, require_planner
 from app.core.database import get_db
 from app.models.audit import AuditLog
 from app.models.catalog import Sku
@@ -29,7 +29,7 @@ router = APIRouter(tags=["exceptions-and-actions"])
 @router.get("/exceptions", response_model=list[ExceptionItemResponse])
 def list_exceptions(
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    _: Annotated[User, Depends(get_demo_reader)],
     status: str = Query(default="open", pattern="^(open|resolved|all)$"),
     type: ExceptionType | None = None,
     priority: Priority | None = None,

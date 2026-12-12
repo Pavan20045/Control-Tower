@@ -5,7 +5,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
-from app.core.auth import User, get_current_user, require_planner
+from app.core.auth import User, get_demo_reader, require_planner
 from app.core.database import get_db
 from app.schemas.catalog import LocationCreate, LocationResponse, LocationUpdate
 from app.services.catalog import LocationService
@@ -17,7 +17,7 @@ router = APIRouter(prefix="/locations", tags=["locations"])
 @router.get("", response_model=list[LocationResponse])
 def list_locations(
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    _: Annotated[User, Depends(get_demo_reader)],
 ) -> list[LocationResponse]:
     return [LocationResponse.model_validate(loc) for loc in LocationService(db).list_locations()]
 
@@ -49,7 +49,7 @@ def create_location(
 def get_location(
     location_id: int,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    _: Annotated[User, Depends(get_demo_reader)],
 ) -> LocationResponse:
     return LocationResponse.model_validate(LocationService(db).get_location(location_id))
 

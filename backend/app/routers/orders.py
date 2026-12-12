@@ -6,7 +6,13 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
-from app.core.auth import User, get_current_user, require_planner
+from app.core.auth import (
+    User,
+    get_current_user,
+    get_demo_operator,
+    get_demo_reader,
+    require_planner,
+)
 from app.core.database import get_db
 from app.models.exceptions import ExceptionType
 from app.models.orders import OrderStatus, Priority
@@ -33,7 +39,7 @@ router = APIRouter(prefix="/orders", tags=["orders"])
 @router.get("", response_model=OrderListResponse)
 def list_orders(
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    _: Annotated[User, Depends(get_demo_reader)],
     q: str | None = None,
     status: OrderStatus | None = None,
     priority: Priority | None = None,
@@ -107,7 +113,7 @@ def bulk_create_orders(
 def get_order(
     order_id: int,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    _: Annotated[User, Depends(get_demo_reader)],
 ) -> OrderDetailResponse:
     return OrderService(db).get_order_detail(order_id)
 
@@ -304,7 +310,7 @@ def save_order_communication(
     order_id: int,
     payload: "OrderCommunicationCreate",
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_demo_operator)],
 ) -> dict[str, object]:
     from app.core.errors import NotFoundError
     from app.models.orders import Order, OrderCommunication

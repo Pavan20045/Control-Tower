@@ -17,7 +17,7 @@ export function renderWithProviders(
       auth: authReducer,
     },
     preloadedState: {
-      auth: { role },
+      auth: { role, publicDemo: false },
     },
     middleware: (getDefault) => getDefault().concat(baseApi.middleware),
   });

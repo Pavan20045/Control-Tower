@@ -5,7 +5,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
-from app.core.auth import User, get_current_user, require_planner
+from app.core.auth import User, get_demo_reader, require_planner
 from app.core.database import get_db
 from app.models.supply import ReceiptStatus
 from app.schemas.supply import (
@@ -30,7 +30,7 @@ def get_atp_buckets(
     sku_id: int,
     location_id: int,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    _: Annotated[User, Depends(get_demo_reader)],
 ) -> list[dict[str, object]]:
     buckets = get_atp(db, sku_id, location_id)
     return [{"date": d.isoformat(), "cumulative_atp": qty} for d, qty in buckets]
@@ -39,7 +39,7 @@ def get_atp_buckets(
 @router.get("/inventory", response_model=list[InventoryBalanceResponse])
 def list_inventory(
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    _: Annotated[User, Depends(get_demo_reader)],
     sku_id: int | None = None,
     location_id: int | None = None,
 ) -> list[InventoryBalanceResponse]:
@@ -73,7 +73,7 @@ def adjust_inventory(
 @router.get("/receipts", response_model=list[ReceiptResponse])
 def list_receipts(
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    _: Annotated[User, Depends(get_demo_reader)],
     sku_id: int | None = None,
     status: ReceiptStatus | None = None,
 ) -> list[ReceiptResponse]:
@@ -129,7 +129,7 @@ def bulk_create_receipts(
 def get_receipt(
     receipt_id: int,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    _: Annotated[User, Depends(get_demo_reader)],
 ) -> ReceiptResponse:
     return ReceiptResponse.model_validate(SupplyService(db).get_receipt(receipt_id))
 

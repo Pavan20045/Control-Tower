@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 import { Link, useParams } from "react-router-dom";
-import { selectRole } from "../features/auth/authSlice";
+import { selectCanUseAi, selectRole } from "../features/auth/authSlice";
 import { useGenerateShortageInsightsMutation } from "../features/ai/aiApi";
 import {
   useGetLocationsQuery,
@@ -20,6 +20,7 @@ export function SkuDetailPage() {
   const { id } = useParams<{ id: string }>();
   const skuId = Number(id);
   const role = useSelector(selectRole);
+  const canUseAi = useSelector(selectCanUseAi);
   const skuQuery = useGetSkuQuery(skuId, { skip: !Number.isFinite(skuId) });
   const [
     generateInsights,
@@ -394,68 +395,70 @@ export function SkuDetailPage() {
         <Link to="/skus">← Back to SKUs</Link>
       </p>
       <h1>SKU Detail</h1>
-      <div style={{ marginBottom: "1rem" }}>
-        <button
-          type="button"
-          disabled={loadingInsights || !Number.isFinite(skuId)}
-          onClick={() => generateInsights(skuId)}
-        >
-          {loadingInsights ? "Analyzing..." : "Generate Shortage Insights"}
-        </button>
-        {loadingInsights && (
-          <p style={{ color: "var(--text-muted)", marginTop: "0.5rem" }}>
-            Analyzing SKU shortage...
-          </p>
-        )}
-        {insightsError && (
-          <div
-            role="alert"
-            style={{
-              color: "var(--color-danger)",
-              marginTop: "0.5rem",
-              display: "flex",
-              gap: "0.75rem",
-              alignItems: "center",
-            }}
+      {canUseAi && (
+        <div style={{ marginBottom: "1rem" }}>
+          <button
+            type="button"
+            disabled={loadingInsights || !Number.isFinite(skuId)}
+            onClick={() => generateInsights(skuId)}
           >
-            <span>{parseApiError(insightsErrObj).message}</span>
-            <button type="button" onClick={() => generateInsights(skuId)}>
-              Retry
-            </button>
-          </div>
-        )}
-        {insightsData && (
-          <div
-            style={{
-              marginTop: "0.75rem",
-              padding: "0.75rem",
-              border: "1px solid var(--border-default)",
-              borderRadius: 8,
-            }}
-          >
-            {insightsData.insights.length === 0 ? (
-              <p style={{ margin: 0 }}>No active shortage for this SKU.</p>
-            ) : (
-              insightsData.insights.map((ins) => (
-                <div key={ins.sku_id}>
-                  <strong>
-                    {ins.risk_level} — Shortage: {ins.shortage_qty}
-                  </strong>
-                  <p style={{ margin: "0.25rem 0" }}>
-                    Orders: {ins.affected_orders.join(", ") || "—"} | Causes:{" "}
-                    {ins.causes.join(", ")}
-                  </p>
-                  <ul style={{ margin: 0, paddingLeft: "1.2rem" }}>
-                    {ins.recommended_actions.map((a, i) => (
-                      <li key={i}>{a}</li>
-                    ))}
-                  </ul>
-                </div>
-              ))
-            )}
-          </div>
-        )}
-      </div>
+            {loadingInsights ? "Analyzing..." : "Generate Shortage Insights"}
+          </button>
+          {loadingInsights && (
+            <p style={{ color: "var(--text-muted)", marginTop: "0.5rem" }}>
+              Analyzing SKU shortage...
+            </p>
+          )}
+          {insightsError && (
+            <div
+              role="alert"
+              style={{
+                color: "var(--color-danger)",
+                marginTop: "0.5rem",
+                display: "flex",
+                gap: "0.75rem",
+                alignItems: "center",
+              }}
+            >
+              <span>{parseApiError(insightsErrObj).message}</span>
+              <button type="button" onClick={() => generateInsights(skuId)}>
+                Retry
+              </button>
+            </div>
+          )}
+          {insightsData && (
+            <div
+              style={{
+                marginTop: "0.75rem",
+                padding: "0.75rem",
+                border: "1px solid var(--border-default)",
+                borderRadius: 8,
+              }}
+            >
+              {insightsData.insights.length === 0 ? (
+                <p style={{ margin: 0 }}>No active shortage for this SKU.</p>
+              ) : (
+                insightsData.insights.map((ins) => (
+                  <div key={ins.sku_id}>
+                    <strong>
+                      {ins.risk_level} — Shortage: {ins.shortage_qty}
+                    </strong>
+                    <p style={{ margin: "0.25rem 0" }}>
+                      Orders: {ins.affected_orders.join(", ") || "—"} | Causes:{" "}
+                      {ins.causes.join(", ")}
+                    </p>
+                    <ul style={{ margin: 0, paddingLeft: "1.2rem" }}>
+                      {ins.recommended_actions.map((a, i) => (
+                        <li key={i}>{a}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      )}
       <ViewState state={viewState} />
     </section>
   );

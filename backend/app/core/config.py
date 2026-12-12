@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     )
 
     database_url: str = "mysql+pymysql://root:password@localhost:3306/control_tower"
+    public_demo_read_only: bool = False
     cors_origins: list[str] = Field(default_factory=list)
     demo_planner_token: SecretStr | None = None
     demo_support_token: SecretStr | None = None

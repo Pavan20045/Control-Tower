@@ -6,11 +6,9 @@ A standalone web application for promising ship dates accurately, monitoring ful
 
 **The official assignment path is local MySQL 8.** The setup below runs without a hosted service or AI credentials using the mock provider. For a quick walkthrough, open **O-2001** to see how physical stock and receipt **R-101** contribute to its promise, then check the related exception and use Planning Studio to preview a receipt delay without confirming it.
 
-**Optional hosted demo (synthetic data; earlier published revision):** [Open the reviewer app](https://deepfabric-control-tower.onrender.com) · [Backend health](https://deepfabric-control-tower-api.onrender.com/api/v1/health) · [Deployment branch](https://github.com/Pavan20045/Control-Tower/tree/deployment/supabase).
+**Optional hosted demo (synthetic data):** [Open the demo](https://deepfabric-control-tower.onrender.com) · [Backend health](https://deepfabric-control-tower-api.onrender.com/api/v1/health).
 
-1. Open the reviewer app and enter the credential provided separately by the submitter. Do not put it in a URL, issue, or public comment.
-2. Use **Planner** for Planning Studio and authorized planner actions, or **Support** for read-only review of operational data. The server assigns the role; it cannot be switched in the hosted UI. Refresh or sign out to clear the session.
-3. On the hosted demo, preview actions without confirming them to keep the shared sample scenario unchanged. If the backend is waking up, wait for the health link to report ready, then retry sign-in. Use local MySQL and mock AI if the free services are unavailable or rate-limited.
+The hosted demo opens in read-only mode without a code. To use planner actions, AI, Procurement or Audit Logs, select **Planner sign-in** and enter the reviewer credential provided separately. Keep credentials out of links and public documents. If the free API is waking up, give it a moment to load. Do not confirm changes on the shared demo unless you intend to change its state.
 
 Supabase PostgreSQL is an additional hosting option, not a replacement for the assignment's MySQL path. The live demo and public default branch do not yet include the local procurement and two newer AI capabilities described below. The [hosted deployment runbook](docs/RENDER_HOSTED_DEMO.md) covers Render, TLS, separate database roles, and guarded sample import. The development seed resets local application tables; never run it against the hosted database. Free hosting may start slowly after inactivity, and a live free-tier AI provider may throttle requests. Local mock AI remains the deterministic reviewer fallback.
 

@@ -7,7 +7,7 @@ import { FormField } from "../components/FormField";
 import { StatusText } from "../components/StatusText";
 import { ViewState } from "../components/ViewState";
 import { useGetSkusQuery } from "../features/catalog/catalogApi";
-import { selectIsPlanner } from "../features/auth/authSlice";
+import { selectCanUseAi, selectIsGuest, selectIsPlanner } from "../features/auth/authSlice";
 import { OverrideDateDialog, ReassignDialog } from "../features/orders/LineActionsDialogs";
 import { AddOrderLineDialog, EditOrderLineDialog } from "../features/orders/OrderLineDialogs";
 import { SplitShipmentDialog } from "../features/exceptions/ExceptionDialogs";
@@ -33,6 +33,8 @@ export function OrderDetailPage() {
   const { id } = useParams<{ id: string }>();
   const orderId = Number(id);
   const isPlanner = useSelector(selectIsPlanner);
+  const isGuest = useSelector(selectIsGuest);
+  const canUseAi = useSelector(selectCanUseAi);
   const { data: order, isLoading, isError, error, refetch } = useGetOrderQuery(orderId);
   const { data: skus = [] } = useGetSkusQuery();
   const skuLabel = (id: number) => {
@@ -53,7 +55,7 @@ export function OrderDetailPage() {
   const [generateMessage, { isLoading: generatingMsg }] = useGenerateCustomerMessageMutation();
   const [saveCommunication, { isLoading: savingComm }] = useSaveOrderCommunicationMutation();
   const { data: communications = [] } = useGetOrderCommunicationsQuery(orderId, {
-    skip: !Number.isFinite(orderId) || orderId <= 0,
+    skip: isGuest || !Number.isFinite(orderId) || orderId <= 0,
   });
   const [cancelOrder, { isLoading: canceling }] = useCancelOrderMutation();
   const { getKey, renewKey } = useIdempotentKey();
@@ -122,22 +124,24 @@ export function OrderDetailPage() {
       header: "Actions",
       render: (l) => (
         <div className={styles.rowBtns}>
-          <button
-            type="button"
-            onClick={async () => {
-              setCommOpen(true);
-              setCommErr(null);
-              setCommCopied(false);
-              try {
-                const res = await generateMessage(order.id).unwrap();
-                setCommDraft(res.message);
-              } catch (err) {
-                setCommErr(parseApiError(err).message);
-              }
-            }}
-          >
-            Generate Customer Message
-          </button>
+          {canUseAi && (
+            <button
+              type="button"
+              onClick={async () => {
+                setCommOpen(true);
+                setCommErr(null);
+                setCommCopied(false);
+                try {
+                  const res = await generateMessage(order.id).unwrap();
+                  setCommDraft(res.message);
+                } catch (err) {
+                  setCommErr(parseApiError(err).message);
+                }
+              }}
+            >
+              Generate Customer Message
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -307,22 +311,24 @@ export function OrderDetailPage() {
         </div>
       )}
       <div className={styles.rowBtns}>
-        <button
-          type="button"
-          onClick={async () => {
-            setCommOpen(true);
-            setCommErr(null);
-            setCommCopied(false);
-            try {
-              const res = await generateMessage(order.id).unwrap();
-              setCommDraft(res.message);
-            } catch (err) {
-              setCommErr(parseApiError(err).message);
-            }
-          }}
-        >
-          Generate Customer Message
-        </button>
+        {canUseAi && (
+          <button
+            type="button"
+            onClick={async () => {
+              setCommOpen(true);
+              setCommErr(null);
+              setCommCopied(false);
+              try {
+                const res = await generateMessage(order.id).unwrap();
+                setCommDraft(res.message);
+              } catch (err) {
+                setCommErr(parseApiError(err).message);
+              }
+            }}
+          >
+            Generate Customer Message
+          </button>
+        )}
         {allowed.includes("confirm") && (
           <button
             type="button"
