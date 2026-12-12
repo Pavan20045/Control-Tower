@@ -253,3 +253,18 @@ backend\.venv\Scripts\pytest backend\tests
   - Backend `pytest backend/tests/api/test_ai.py`: **PASSED** (`16/16`).
   - Frontend `tsc -b && vite build`: **PASSED**; `eslint`, `vitest` (`24/24`) passed prior to the `ExceptionsPage.tsx` `order_number` fix.
   - Live browser verification (O-4003 / O-6001): **NOT EXECUTED**.
+
+
+## Procurement Module
+
+- **Backend**: Added `suppliers`, `supplier_skus`, `purchase_orders`, and `purchase_order_lines` tables (Alembic revision `f687c3d2319e`), `ProcurementService` (`backend/app/services/procurement.py`), and `/api/v1/suppliers` + `/api/v1/purchase-orders` endpoints (`backend/app/routers/procurement.py`) with Planner write / Support read RBAC, `Idempotency-Key` support, optimistic `version` checks, and `record_audit` logging. Confirming a PO (`SUPPLIER_CONFIRMED`) creates linked inbound `Receipt`s via `SupplyService.create_receipt` without duplicates; canceling a PO cancels open linked receipts.
+- **Frontend**: Added `/procurement` (`frontend/src/pages/ProcurementPage.tsx`) and `procurementApi.ts` with `Purchase Orders` and `Suppliers` tabs, search/status filters, `Create Supplier` and `Create Purchase Order` dialogs, and PO lifecycle transition buttons.
+- **Verification**:
+  - `backend/tests/api/test_procurement.py`: 1 passed (`test_procurement_supplier_and_po_lifecycle`).
+  - `frontend`: `npm run lint` passed; `npm run build` (`tsc -b && vite build`) passed. (`vitest` had 25/26 passing, with 1 pre-existing failure in `catalog_audit.test.tsx` on `LocationsPage` button text).
+
+## Repo Hygiene, Small Fixes & README Update
+- **Step A**: Updated `.gitignore`, untracked `frontend/tsconfig.tsbuildinfo`, ran `ruff check --fix`, `ruff format`, and `mypy` (all passing), and added procurement tables to `supabase_runtime_grants.sql` and `demo_import_guard.sql`.
+- **Step B**: Fixed `PATCH /orders/{id}` to refresh exceptions when `requested_ship_date` changes; fixed `aiFlowReducer` to handle `GENERATE_ERROR` in `preview` state; added optional `uom` field to Create SKU dialog.
+- **Step C**: Updated `README.md` with database schema table, edge-case behavior, AI prompts/schemas/safety summary, bash command equivalents, Procurement stretch/limitations, requirement-to-file checklist, and Next Steps.
+- **Frontend**: `npm run lint` passed, `vitest` 28/28 passed, `npm run build` (`tsc -b && vite build`) passed.
