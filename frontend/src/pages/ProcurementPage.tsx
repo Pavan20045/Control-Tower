@@ -5,7 +5,8 @@ import { FormField } from "../components/FormField";
 import { Select } from "../components/Select";
 import { StatusText } from "../components/StatusText";
 import { ViewState } from "../components/ViewState";
-import { selectIsPlanner } from "../features/auth/authSlice";
+import { SignInNotice, useReviewerSignIn } from "../features/auth/ReviewerAccess";
+import { selectIsGuest, selectIsPlanner } from "../features/auth/authSlice";
 import { useGetLocationsQuery, useGetSkusQuery } from "../features/catalog/catalogApi";
 import {
   useCreatePurchaseOrderMutation,
@@ -20,17 +21,22 @@ import { formatDateOnly } from "../utils/format";
 
 export function ProcurementPage() {
   const isPlanner = useSelector(selectIsPlanner);
+  const isGuest = useSelector(selectIsGuest);
+  const signIn = useReviewerSignIn();
   const [tab, setTab] = useState<"suppliers" | "pos">("pos");
   const [q, setQ] = useState("");
   const [poStatus, setPoStatus] = useState("");
   const [supOpen, setSupOpen] = useState(false);
   const [poOpen, setPoOpen] = useState(false);
 
-  const supQuery = useGetSuppliersQuery({ q: q || undefined });
-  const poQuery = useGetPurchaseOrdersQuery({
-    status: poStatus || undefined,
-    q: q || undefined,
-  });
+  const supQuery = useGetSuppliersQuery({ q: q || undefined }, { skip: isGuest });
+  const poQuery = useGetPurchaseOrdersQuery(
+    {
+      status: poStatus || undefined,
+      q: q || undefined,
+    },
+    { skip: isGuest },
+  );
   const { data: skus = [] } = useGetSkusQuery();
   const { data: locs = [] } = useGetLocationsQuery();
 
@@ -90,12 +96,12 @@ export function ProcurementPage() {
             Manage suppliers, purchase orders, and inbound replenishment.
           </p>
         </div>
-        {isPlanner && (
+        {(isPlanner || isGuest) && (
           <div style={{ display: "flex", gap: "0.5rem" }}>
-            <button type="button" onClick={() => setSupOpen(true)}>
+            <button type="button" onClick={isGuest ? signIn : () => setSupOpen(true)}>
               + Add Supplier
             </button>
-            <button type="button" onClick={() => setPoOpen(true)}>
+            <button type="button" onClick={isGuest ? signIn : () => setPoOpen(true)}>
               + New Purchase Order
             </button>
           </div>
@@ -111,7 +117,7 @@ export function ProcurementPage() {
             color: tab === "pos" ? "#ffffff" : "var(--text-primary)",
           }}
         >
-          Purchase Orders ({pos.length})
+          Purchase Orders{!isGuest && " (" + pos.length + ")"}
         </button>
         <button
           type="button"
@@ -121,7 +127,7 @@ export function ProcurementPage() {
             color: tab === "suppliers" ? "#ffffff" : "var(--text-primary)",
           }}
         >
-          Suppliers ({suppliers.length})
+          Suppliers{!isGuest && " (" + suppliers.length + ")"}
         </button>
         <input
           type="search"
@@ -147,7 +153,14 @@ export function ProcurementPage() {
         )}
       </div>
 
-      {tab === "suppliers" && (
+      {isGuest && (
+        <SignInNotice>
+          {tab === "suppliers"
+            ? "Sign in to view supplier records and contacts. Planners can add suppliers."
+            : "Sign in to view purchase orders. Planners can create and manage orders."}
+        </SignInNotice>
+      )}
+      {!isGuest && tab === "suppliers" && (
         <div
           style={{
             background: "var(--bg-surface)",
@@ -183,7 +196,7 @@ export function ProcurementPage() {
         </div>
       )}
 
-      {tab === "pos" && (
+      {!isGuest && tab === "pos" && (
         <div
           style={{
             background: "var(--bg-surface)",

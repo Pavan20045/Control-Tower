@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { NavLink, useLocation } from "react-router-dom";
-import { selectCanUseAi, selectRole, setRole } from "../features/auth/authSlice";
+import { selectRole, setRole } from "../features/auth/authSlice";
 import type { Role } from "../types/api";
 import styles from "./AppShell.module.css";
 
@@ -43,15 +43,6 @@ export function AppShell({
   onReviewerSignIn?: () => void;
 }) {
   const role = useSelector(selectRole);
-  const canUseAi = useSelector(selectCanUseAi);
-  const navGroups = NAV_GROUPS.map((group) => ({
-    ...group,
-    items: group.items.filter(
-      (item) =>
-        (canUseAi || item.to !== "/ai") &&
-        (role !== "guest" || !["/audit", "/procurement"].includes(item.to)),
-    ),
-  })).filter((group) => group.items.length > 0);
   const dispatch = useDispatch();
   const location = useLocation();
   const [roleMenuOpen, setRoleMenuOpen] = useState(false);
@@ -148,7 +139,7 @@ export function AppShell({
           </button>
         </div>
 
-        {navGroups.map((group) => (
+        {NAV_GROUPS.map((group) => (
           <nav key={group.label} className={styles.navGroup} aria-label={group.label}>
             {!collapsed && <div className={styles.groupLabel}>{group.label}</div>}
             {group.items.map((item) => (
@@ -250,7 +241,7 @@ export function AppShell({
               <div className={styles.profileWrap}>
                 <span>Read-only demo</span>
                 <button type="button" className={styles.profileBtn} onClick={onReviewerSignIn}>
-                  Planner sign-in
+                  Reviewer sign-in
                 </button>
               </div>
             ) : onReviewerSignOut ? (

@@ -8,7 +8,7 @@ A standalone web application for promising ship dates accurately, monitoring ful
 
 **Optional hosted demo (synthetic data):** [Open the demo](https://deepfabric-control-tower.onrender.com) · [Backend health](https://deepfabric-control-tower-api.onrender.com/api/v1/health).
 
-The hosted demo opens in read-only mode without a code. To use planner actions, AI, Procurement or Audit Logs, select **Planner sign-in** and enter the reviewer credential provided separately. Keep credentials out of links and public documents. If the free API is waking up, give it a moment to load. Do not confirm changes on the shared demo unless you intend to change its state.
+The hosted demo opens without a code and every module stays visible. Use **Reviewer sign-in** when a page or action needs your separate Planner or Support credential. Only synthetic data belongs on the hosted demo. Keep credentials out of links and public documents. If the free API is waking up, give it a moment to load. Do not confirm changes on the shared demo unless you intend to change its state.
 
 Supabase PostgreSQL is an additional hosting option, not a replacement for the assignment's MySQL path. The live demo and public default branch do not yet include the local procurement and two newer AI capabilities described below. The [hosted deployment runbook](docs/RENDER_HOSTED_DEMO.md) covers Render, TLS, separate database roles, and guarded sample import. The development seed resets local application tables; never run it against the hosted database. Free hosting may start slowly after inactivity, and a live free-tier AI provider may throttle requests. Local mock AI remains the deterministic reviewer fallback.
 

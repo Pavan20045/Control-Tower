@@ -1,3 +1,4 @@
+import { useReviewerSignIn } from "../features/auth/ReviewerAccess";
 import { useState } from "react";
 import { useSelector } from "react-redux";
 import { Link, useSearchParams } from "react-router-dom";
@@ -7,7 +8,7 @@ import { FormField } from "../components/FormField";
 import { Select } from "../components/Select";
 import { StatusText } from "../components/StatusText";
 import { ViewState } from "../components/ViewState";
-import { selectCanUseAi, selectIsPlanner } from "../features/auth/authSlice";
+import { selectIsGuest, selectIsPlanner } from "../features/auth/authSlice";
 import {
   ExpediteReceiptDialog,
   ExplainExceptionDialog,
@@ -27,7 +28,8 @@ import styles from "./ExceptionsPage.module.css";
 export function ExceptionsPage() {
   const [sp, setSp] = useSearchParams();
   const isPlanner = useSelector(selectIsPlanner);
-  const canUseAi = useSelector(selectCanUseAi);
+  const isGuest = useSelector(selectIsGuest);
+  const signIn = useReviewerSignIn();
   const status = (sp.get("status") ?? "open") as "open" | "resolved" | "all";
   const type = (sp.get("type") ?? "") as ExceptionType | "";
   const priority = (sp.get("priority") ?? "") as Priority | "";
@@ -62,6 +64,10 @@ export function ExceptionsPage() {
   };
 
   const handleExplain = async (orderId: number) => {
+    if (isGuest) {
+      signIn();
+      return;
+    }
     setExplainOpen(true);
     setSummaryData(null);
     setSummaryErr(null);
@@ -92,15 +98,13 @@ export function ExceptionsPage() {
       header: "Actions",
       render: (e) => (
         <div className={styles.actionGroup}>
-          {canUseAi && (
-            <button
-              type="button"
-              className={styles.explainBtn}
-              onClick={() => handleExplain(e.order_id)}
-            >
-              ✦ Explain
-            </button>
-          )}
+          <button
+            type="button"
+            className={styles.explainBtn}
+            onClick={() => handleExplain(e.order_id)}
+          >
+            ✦ Explain
+          </button>
           <Link to={`/orders/${e.order_id}`}>View Order</Link>
           {isPlanner && e.resolved_at === null && (
             <div className={styles.menuWrap}>

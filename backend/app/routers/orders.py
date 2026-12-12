@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 from app.core.auth import (
     User,
     get_current_user,
-    get_demo_operator,
     get_demo_reader,
     require_planner,
 )
@@ -310,7 +309,7 @@ def save_order_communication(
     order_id: int,
     payload: "OrderCommunicationCreate",
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_demo_operator)],
+    user: Annotated[User, Depends(get_current_user)],
 ) -> dict[str, object]:
     from app.core.errors import NotFoundError
     from app.models.orders import Order, OrderCommunication

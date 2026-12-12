@@ -1,3 +1,4 @@
+import { SignInNotice } from "../features/auth/ReviewerAccess";
 import { useReducer, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import { selectRole } from "../features/auth/authSlice";
@@ -71,6 +72,28 @@ export function AiReviewPage() {
       error: insightsErrObj,
     },
   ] = useGenerateShortageInsightsMutation();
+
+  if (role === "guest") {
+    return (
+      <section className={styles.page}>
+        <header className={styles.hero}>
+          <div className={styles.eyebrow}>DEEPFABRIC INTELLIGENCE</div>
+          <h1>AI Planning Studio</h1>
+          <p>
+            Preview planning proposals, explain exceptions, draft customer updates, and analyze SKU
+            shortages.
+          </p>
+        </header>
+        <SignInNotice>Sign in to use AI. Planning proposals require Planner access.</SignInNotice>
+        <ul>
+          <li>Planner Note → Preview → Confirm</li>
+          <li>Exception Summary</li>
+          <li>Customer Communication Draft</li>
+          <li>SKU Shortage Insights</li>
+        </ul>
+      </section>
+    );
+  }
 
   if (role !== "planner") {
     return (

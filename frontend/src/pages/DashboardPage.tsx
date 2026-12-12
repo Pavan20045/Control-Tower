@@ -1,3 +1,4 @@
+import { SignInNotice } from "../features/auth/ReviewerAccess";
 import { useSelector } from "react-redux";
 import { selectIsGuest } from "../features/auth/authSlice";
 import { Link } from "react-router-dom";
@@ -280,22 +281,24 @@ export function DashboardPage() {
           )}
         </div>
 
-        {!isGuest && (
-          <div className={styles.card}>
-            <div className={styles.cardHeader}>
-              <h2 className={styles.cardTitle}>Recent Activities</h2>
-              <Link to="/audit">View all</Link>
-            </div>
+        <div className={styles.card}>
+          <div className={styles.cardHeader}>
+            <h2 className={styles.cardTitle}>Recent Activities</h2>
+            <Link to="/audit">View all</Link>
+          </div>
+          {isGuest ? (
+            <SignInNotice>Sign in to view recent operational and AI activity.</SignInNotice>
+          ) : (
             <div className={styles.legendList}>
               {recentLogs.map((a) => (
                 <Link key={a.id} to="/audit" className={styles.legendItem}>
                   <span>{a.activity_label ?? a.action}</span>
-                  <span>{a.entity_label ?? `${a.entity_type} #${a.entity_id}`}</span>
+                  <span>{a.entity_label ?? a.entity_type + " #" + a.entity_id}</span>
                 </Link>
               ))}
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </section>
   );

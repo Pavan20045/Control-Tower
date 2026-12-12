@@ -1,7 +1,5 @@
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
-import { useSelector } from "react-redux";
-import { selectCanUseAi, selectIsGuest } from "./features/auth/authSlice";
 import { AppShell } from "./components/AppShell";
 import { ReviewerGate } from "./features/auth/ReviewerGate";
 
@@ -40,12 +38,6 @@ const ProcurementPage = lazy(() =>
   import("./pages/ProcurementPage").then((m) => ({ default: m.ProcurementPage })),
 );
 
-function PrivatePage({ children, ai = false }: { children: ReactNode; ai?: boolean }) {
-  const isGuest = useSelector(selectIsGuest);
-  const canUseAi = useSelector(selectCanUseAi);
-  return isGuest || (ai && !canUseAi) ? <Navigate to="/orders" replace /> : children;
-}
-
 export function App() {
   return (
     <ReviewerGate>
@@ -58,35 +50,14 @@ export function App() {
               <Route path="/orders/:id" element={<OrderDetailPage />} />
               <Route path="/supply" element={<SupplyPage />} />
               <Route path="/exceptions" element={<ExceptionsPage />} />
-              <Route
-                path="/ai"
-                element={
-                  <PrivatePage ai>
-                    <AiReviewPage />
-                  </PrivatePage>
-                }
-              />
+              <Route path="/ai" element={<AiReviewPage />} />
               <Route path="/skus" element={<SkusPage />} />
               <Route path="/skus/:id" element={<SkuDetailPage />} />
               <Route path="/locations" element={<LocationsPage />} />
               <Route path="/locations/:id" element={<LocationDetailPage />} />
-              <Route
-                path="/audit"
-                element={
-                  <PrivatePage>
-                    <AuditLogPage />
-                  </PrivatePage>
-                }
-              />
+              <Route path="/audit" element={<AuditLogPage />} />
               <Route path="/dashboard" element={<DashboardPage />} />
-              <Route
-                path="/procurement"
-                element={
-                  <PrivatePage>
-                    <ProcurementPage />
-                  </PrivatePage>
-                }
-              />
+              <Route path="/procurement" element={<ProcurementPage />} />
             </Routes>
           </Suspense>
         </AppShell>

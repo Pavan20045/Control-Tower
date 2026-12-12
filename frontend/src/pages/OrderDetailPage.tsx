@@ -1,3 +1,4 @@
+import { SignInNotice, useReviewerSignIn } from "../features/auth/ReviewerAccess";
 import { useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import { Link, useParams } from "react-router-dom";
@@ -7,7 +8,7 @@ import { FormField } from "../components/FormField";
 import { StatusText } from "../components/StatusText";
 import { ViewState } from "../components/ViewState";
 import { useGetSkusQuery } from "../features/catalog/catalogApi";
-import { selectCanUseAi, selectIsGuest, selectIsPlanner } from "../features/auth/authSlice";
+import { selectIsGuest, selectIsPlanner } from "../features/auth/authSlice";
 import { OverrideDateDialog, ReassignDialog } from "../features/orders/LineActionsDialogs";
 import { AddOrderLineDialog, EditOrderLineDialog } from "../features/orders/OrderLineDialogs";
 import { SplitShipmentDialog } from "../features/exceptions/ExceptionDialogs";
@@ -34,7 +35,7 @@ export function OrderDetailPage() {
   const orderId = Number(id);
   const isPlanner = useSelector(selectIsPlanner);
   const isGuest = useSelector(selectIsGuest);
-  const canUseAi = useSelector(selectCanUseAi);
+  const signIn = useReviewerSignIn();
   const { data: order, isLoading, isError, error, refetch } = useGetOrderQuery(orderId);
   const { data: skus = [] } = useGetSkusQuery();
   const skuLabel = (id: number) => {
@@ -124,24 +125,26 @@ export function OrderDetailPage() {
       header: "Actions",
       render: (l) => (
         <div className={styles.rowBtns}>
-          {canUseAi && (
-            <button
-              type="button"
-              onClick={async () => {
-                setCommOpen(true);
-                setCommErr(null);
-                setCommCopied(false);
-                try {
-                  const res = await generateMessage(order.id).unwrap();
-                  setCommDraft(res.message);
-                } catch (err) {
-                  setCommErr(parseApiError(err).message);
-                }
-              }}
-            >
-              Generate Customer Message
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={async () => {
+              if (isGuest) {
+                signIn();
+                return;
+              }
+              setCommOpen(true);
+              setCommErr(null);
+              setCommCopied(false);
+              try {
+                const res = await generateMessage(order.id).unwrap();
+                setCommDraft(res.message);
+              } catch (err) {
+                setCommErr(parseApiError(err).message);
+              }
+            }}
+          >
+            Generate Customer Message
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -311,24 +314,26 @@ export function OrderDetailPage() {
         </div>
       )}
       <div className={styles.rowBtns}>
-        {canUseAi && (
-          <button
-            type="button"
-            onClick={async () => {
-              setCommOpen(true);
-              setCommErr(null);
-              setCommCopied(false);
-              try {
-                const res = await generateMessage(order.id).unwrap();
-                setCommDraft(res.message);
-              } catch (err) {
-                setCommErr(parseApiError(err).message);
-              }
-            }}
-          >
-            Generate Customer Message
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={async () => {
+            if (isGuest) {
+              signIn();
+              return;
+            }
+            setCommOpen(true);
+            setCommErr(null);
+            setCommCopied(false);
+            try {
+              const res = await generateMessage(order.id).unwrap();
+              setCommDraft(res.message);
+            } catch (err) {
+              setCommErr(parseApiError(err).message);
+            }
+          }}
+        >
+          Generate Customer Message
+        </button>
         {allowed.includes("confirm") && (
           <button
             type="button"
@@ -437,6 +442,23 @@ export function OrderDetailPage() {
           />
         </div>
       )}
+
+      <section aria-label="Order communication history">
+        <h2>Order communication history</h2>
+        {isGuest ? (
+          <SignInNotice>Sign in to view saved messages and generate a customer draft.</SignInNotice>
+        ) : communications.length === 0 ? (
+          <p>No saved communications.</p>
+        ) : (
+          <ul>
+            {communications.map((c) => (
+              <li key={c.id}>
+                <strong>{c.created_by}</strong> ({formatDateOnly(c.created_at)}): {c.message}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <Dialog open={cancelOpen} title="Cancel Order" onClose={() => setCancelOpen(false)}>
         <FormField id="cancel-reason" label="Cancellation Reason">

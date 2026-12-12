@@ -1,30 +1,55 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ReviewerAccess } from "../features/auth/ReviewerAccess";
+import { ProcurementPage } from "../pages/ProcurementPage";
 import { AppShell } from "../components/AppShell";
 import { selectCanUseAi } from "../features/auth/authSlice";
 import { renderWithProviders } from "./testUtils";
 
 describe("public demo navigation", () => {
   afterEach(() => vi.unstubAllGlobals());
-  it("shows sample pages and an optional sign-in, not private pages or role switching", () => {
+  it("shows all modules and optional sign-in without a role switcher", () => {
     vi.stubGlobal("localStorage", { getItem: vi.fn(() => null), setItem: vi.fn() });
     renderWithProviders(<AppShell onReviewerSignIn={vi.fn()}>Demo orders</AppShell>, {
       role: "guest",
       route: "/orders",
     });
     expect(screen.getByText("Read-only demo")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Planner sign-in" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reviewer sign-in" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Orders" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Procurement" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "AI Planning Studio" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Audit Logs" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Procurement" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "AI Planning Studio" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Audit Logs" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Role switcher" })).not.toBeInTheDocument();
   });
 
-  it("allows AI in the public demo only for Planner", () => {
-    expect(selectCanUseAi({ auth: { role: "guest", publicDemo: true } })).toBe(false);
-    expect(selectCanUseAi({ auth: { role: "support", publicDemo: true } })).toBe(false);
-    expect(selectCanUseAi({ auth: { role: "planner", publicDemo: true } })).toBe(true);
-    expect(selectCanUseAi({ auth: { role: "support", publicDemo: false } })).toBe(true);
+  it("keeps procurement tabs and actions visible, with a sign-in prompt before writes", () => {
+    const signIn = vi.fn();
+    const request = vi.fn().mockRejectedValue(new Error("No private fetch expected"));
+    vi.stubGlobal("fetch", request);
+    renderWithProviders(
+      <ReviewerAccess.Provider value={signIn}>
+        <ProcurementPage />
+      </ReviewerAccess.Provider>,
+      { role: "guest", route: "/procurement" },
+    );
+    expect(screen.getByRole("button", { name: "Purchase Orders" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Suppliers" }));
+    expect(screen.getByText(/Sign in to view supplier records/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Add Supplier/ }));
+    expect(signIn).toHaveBeenCalledOnce();
+    expect(
+      request.mock.calls.some(([input]) =>
+        /\/(suppliers|purchase-orders)(\?|$)/.test(
+          input instanceof Request ? input.url : String(input),
+        ),
+      ),
+    ).toBe(false);
+  });
+
+  it("preserves authenticated advisory AI for both roles", () => {
+    expect(selectCanUseAi({ auth: { role: "guest" } })).toBe(false);
+    expect(selectCanUseAi({ auth: { role: "support" } })).toBe(true);
+    expect(selectCanUseAi({ auth: { role: "planner" } })).toBe(true);
   });
 });

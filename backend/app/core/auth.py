@@ -66,10 +66,3 @@ def require_planner(user: Annotated[User, Depends(get_current_user)]) -> User:
     if user.role != Role.PLANNER:
         raise ForbiddenError("Planner role required for this operation")
     return user
-
-
-def get_demo_operator(user: Annotated[User, Depends(get_current_user)]) -> User:
-    """Keep hosted demo AI and communication writes behind Planner authentication."""
-    if settings.public_demo_read_only and not settings.local_demo and user.role != Role.PLANNER:
-        raise ForbiddenError("Planner role required for this operation")
-    return user

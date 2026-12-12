@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.auth import User, get_demo_operator, require_planner
+from app.core.auth import User, get_current_user, require_planner
 from app.core.database import get_db
 from app.core.errors import NotFoundError
 from app.models.ai import AiInteraction, AiProposal
@@ -162,7 +162,7 @@ def post_proposal_reject(
 def post_exception_summary(
     order_id: int,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_demo_operator)],
+    user: Annotated[User, Depends(get_current_user)],
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> JSONResponse:
     def _action() -> dict[str, Any]:
@@ -199,7 +199,7 @@ def list_interactions(
 def generate_order_customer_message(
     order_id: int,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_demo_operator)],
+    user: Annotated[User, Depends(get_current_user)],
 ) -> CustomerMessageDraftResponse:
     from app.services.ai_summary import generate_customer_message
 
@@ -209,7 +209,7 @@ def generate_order_customer_message(
 @router.post("/shortage-insights", response_model=ShortageInsightsResponse)
 def get_shortage_insights(
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_demo_operator)],
+    user: Annotated[User, Depends(get_current_user)],
     sku_id: int | None = Query(default=None),
 ) -> ShortageInsightsResponse:
     from app.services.ai_summary import generate_shortage_insights

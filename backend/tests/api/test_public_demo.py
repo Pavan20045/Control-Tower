@@ -50,9 +50,11 @@ def test_public_demo_is_explicit_and_read_only(
             "/ai/orders/1/exception-summary",
             "/orders/1/communications",
         ):
-            for headers, expected in (({}, 401), (support, 403)):
-                r = c.post("/api/v1" + endpoint, headers=headers, json={"message": "test"})
-                assert r.status_code == expected
+            assert c.post("/api/v1" + endpoint, json={"message": "test"}).status_code == 401
+
+        assert c.get("/api/v1/orders/1/communications", headers=support).status_code == 200
+        assert c.post("/api/v1/ai/shortage-insights", headers=support).status_code == 200
+        assert c.post("/api/v1/orders", headers=support, json={}).status_code == 403
         assert c.post("/api/v1/orders", json={}).status_code == 401
         assert c.patch("/api/v1/orders/1", json={}).status_code == 401
         assert c.delete("/api/v1/orders/1/lines/1").status_code == 401
