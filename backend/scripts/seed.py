@@ -32,6 +32,7 @@ from app.services.inventory import InventoryService
 from app.services.orders import OrderService
 from app.services.supply import SupplyService
 from scripts.sample_data import LOCATIONS, ORDERS, RECEIPTS, SKUS
+from scripts.seed_suppliers import seed_demo_suppliers
 
 SEED_USER = User(username="seed", role=Role.PLANNER)
 
@@ -210,6 +211,7 @@ def seed_database(db: Session, engine: Engine) -> None:
         SEED_USER,
     )
 
+    seed_demo_suppliers(db)
     db.commit()
 
 

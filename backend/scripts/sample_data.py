@@ -63,3 +63,25 @@ ORDERS = [
     ("O-9002", "Umbrella Logistics", "MED", 12, [(1004, 50, None)], False, None),
     ("O-9003", "Soylent Foods", "HIGH", None, [(1006, 5, None), (1010, 5, None)], False, "DEL"),
 ]
+
+
+# (regional code suffix, fictional company, reserved email domain, (SKU number, lead days))
+SUPPLIERS = (
+    ("BOM-01", "Harborvia Display Distribution", "harborvia", ((1004, 10), (1008, 12))),
+    ("BOM-02", "Konkan Crest Power Components", "konkancrest", ((1009, 4), (1010, 5))),
+    ("BOM-03", "Dockmere Peripherals", "dockmere", ((1001, 6), (1003, 7), (1006, 8))),
+    ("BOM-04", "WestQuay Protective Packaging", "westquay", ((1014, 3), (1015, 4))),
+    ("DEL-01", "Aravex Input Devices", "aravex", ((1001, 5), (1002, 8), (1005, 4))),
+    ("DEL-02", "Yamuna Crest Auto-ID Supply", "yamunacrest", ((1011, 16), (1012, 5), (1013, 12))),
+    (
+        "DEL-03",
+        "Northline Signal & Power Supply",
+        "northlinesignal",
+        ((1009, 3), (1010, 5), (1003, 8)),
+    ),
+    ("DEL-04", "Kesargate Carton & Wrap", "kesargate", ((1012, 4), (1014, 3), (1015, 3))),
+    ("BLR-01", "NandiArc Workspace Electronics", "nandiarc", ((1003, 6), (1004, 12), (1008, 10))),
+    ("BLR-02", "Deccan Veil Audio & Imaging", "deccanveil", ((1006, 6), (1007, 9))),
+    ("BLR-03", "Cubbon Rise Workspace Hardware", "cubbonrise", ((1002, 8), (1005, 4), (1001, 6))),
+    ("BLR-04", "Kaveri Grid Label & Scan", "kaverigrid", ((1011, 18), (1012, 4), (1013, 11))),
+)

@@ -51,3 +51,20 @@ Never run `scripts.seed` on Supabase. It resets and truncates application tables
 3. Expected reference counts: 3 locations, 15 SKUs, 4 receipts, 28 orders, 34 lines. An immediate rerun must refuse to import.
 
 References: [Render FastAPI](https://render.com/docs/deploy-fastapi), [Render static rewrites](https://render.com/docs/redirects-rewrites), [Render environment and secret files](https://render.com/docs/configure-environment-variables), [Supabase Session Pooler and TLS](https://supabase.com/docs/guides/database/connecting-to-postgres), [Supabase Data API security](https://supabase.com/docs/guides/api/securing-your-api).
+
+
+### Add only the demo supplier catalog
+
+On an existing development MySQL database with the sample SKUs, run
+`python -m scripts.seed_suppliers` from `backend/`. The full local seed also
+uses the same fixture. On hosted Supabase, run
+`python -m scripts.seed_suppliers --render-hosted-sql` to generate the guarded SQL
+without connecting to any database. Verify the project and take a read-only
+checkpoint, then review and run the SQL as the authorized migration operator.
+Never use the full development seed on Supabase.
+
+The 12 fictional suppliers are grouped by their code prefix (BOM, DEL, BLR);
+the supplier model does not have a warehouse foreign key. Lead times are stored
+per supplier-SKU link. Contacts use reserved .example addresses and non-dialable
+demo extensions. Existing mismatched suppliers and missing sample SKUs stop
+the operation instead of being overwritten.
