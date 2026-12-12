@@ -36,9 +36,11 @@ const NAV_GROUPS = [
 export function AppShell({
   children,
   onReviewerSignOut,
+  onReviewerSignIn,
 }: {
   children: ReactNode;
   onReviewerSignOut?: () => void;
+  onReviewerSignIn?: () => void;
 }) {
   const role = useSelector(selectRole);
   const dispatch = useDispatch();
@@ -235,7 +237,14 @@ export function AppShell({
                 </svg>
               )}
             </button>
-            {onReviewerSignOut ? (
+            {onReviewerSignIn ? (
+              <div className={styles.profileWrap}>
+                <span>Read-only demo</span>
+                <button type="button" className={styles.profileBtn} onClick={onReviewerSignIn}>
+                  Reviewer sign-in
+                </button>
+              </div>
+            ) : onReviewerSignOut ? (
               <div className={styles.profileWrap}>
                 <span>{role === "planner" ? "Planner" : "Support"}</span>{" "}
                 <button type="button" className={styles.profileBtn} onClick={onReviewerSignOut}>

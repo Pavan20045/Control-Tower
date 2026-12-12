@@ -1,3 +1,4 @@
+import { SignInNotice, useReviewerSignIn } from "../features/auth/ReviewerAccess";
 import { useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import { Link, useParams } from "react-router-dom";
@@ -7,7 +8,7 @@ import { FormField } from "../components/FormField";
 import { StatusText } from "../components/StatusText";
 import { ViewState } from "../components/ViewState";
 import { useGetSkusQuery } from "../features/catalog/catalogApi";
-import { selectIsPlanner } from "../features/auth/authSlice";
+import { selectIsGuest, selectIsPlanner } from "../features/auth/authSlice";
 import { OverrideDateDialog, ReassignDialog } from "../features/orders/LineActionsDialogs";
 import { AddOrderLineDialog, EditOrderLineDialog } from "../features/orders/OrderLineDialogs";
 import { SplitShipmentDialog } from "../features/exceptions/ExceptionDialogs";
@@ -33,6 +34,8 @@ export function OrderDetailPage() {
   const { id } = useParams<{ id: string }>();
   const orderId = Number(id);
   const isPlanner = useSelector(selectIsPlanner);
+  const isGuest = useSelector(selectIsGuest);
+  const signIn = useReviewerSignIn();
   const { data: order, isLoading, isError, error, refetch } = useGetOrderQuery(orderId);
   const { data: skus = [] } = useGetSkusQuery();
   const skuLabel = (id: number) => {
@@ -53,7 +56,7 @@ export function OrderDetailPage() {
   const [generateMessage, { isLoading: generatingMsg }] = useGenerateCustomerMessageMutation();
   const [saveCommunication, { isLoading: savingComm }] = useSaveOrderCommunicationMutation();
   const { data: communications = [] } = useGetOrderCommunicationsQuery(orderId, {
-    skip: !Number.isFinite(orderId) || orderId <= 0,
+    skip: isGuest || !Number.isFinite(orderId) || orderId <= 0,
   });
   const [cancelOrder, { isLoading: canceling }] = useCancelOrderMutation();
   const { getKey, renewKey } = useIdempotentKey();
@@ -125,6 +128,10 @@ export function OrderDetailPage() {
           <button
             type="button"
             onClick={async () => {
+              if (isGuest) {
+                signIn();
+                return;
+              }
               setCommOpen(true);
               setCommErr(null);
               setCommCopied(false);
@@ -310,6 +317,10 @@ export function OrderDetailPage() {
         <button
           type="button"
           onClick={async () => {
+            if (isGuest) {
+              signIn();
+              return;
+            }
             setCommOpen(true);
             setCommErr(null);
             setCommCopied(false);
@@ -431,6 +442,23 @@ export function OrderDetailPage() {
           />
         </div>
       )}
+
+      <section aria-label="Order communication history">
+        <h2>Order communication history</h2>
+        {isGuest ? (
+          <SignInNotice>Sign in to view saved messages and generate a customer draft.</SignInNotice>
+        ) : communications.length === 0 ? (
+          <p>No saved communications.</p>
+        ) : (
+          <ul>
+            {communications.map((c) => (
+              <li key={c.id}>
+                <strong>{c.created_by}</strong> ({formatDateOnly(c.created_at)}): {c.message}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <Dialog open={cancelOpen} title="Cancel Order" onClose={() => setCancelOpen(false)}>
         <FormField id="cancel-reason" label="Cancellation Reason">
@@ -565,24 +593,30 @@ export function OrderDetailPage() {
             >
               {commCopied ? "Copied" : "Copy"}
             </button>
-            <button
-              type="button"
-              disabled={savingComm || !commDraft.trim()}
-              onClick={async () => {
-                setCommErr(null);
-                try {
-                  await saveCommunication({
-                    orderId: order.id,
-                    message: commDraft.trim(),
-                  }).unwrap();
-                  setCommOpen(false);
-                } catch (err) {
-                  setCommErr(parseApiError(err).message);
-                }
-              }}
-            >
-              {savingComm ? "Saving..." : "Save Message"}
-            </button>
+            {isPlanner || import.meta.env.DEV ? (
+              <button
+                type="button"
+                disabled={savingComm || !commDraft.trim()}
+                onClick={async () => {
+                  setCommErr(null);
+                  try {
+                    await saveCommunication({
+                      orderId: order.id,
+                      message: commDraft.trim(),
+                    }).unwrap();
+                    setCommOpen(false);
+                  } catch (err) {
+                    setCommErr(parseApiError(err).message);
+                  }
+                }}
+              >
+                {savingComm ? "Saving..." : "Save Message"}
+              </button>
+            ) : (
+              <span>
+                Support can copy drafts. Planner access is required to save to order history.
+              </span>
+            )}
             <button type="button" onClick={() => setCommOpen(false)}>
               Cancel
             </button>

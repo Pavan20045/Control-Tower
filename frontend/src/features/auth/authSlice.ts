@@ -6,7 +6,7 @@ interface AuthState {
 }
 
 const initialState: AuthState = {
-  role: "planner",
+  role: import.meta.env.DEV ? "planner" : "guest",
 };
 
 const authSlice = createSlice({
@@ -27,3 +27,7 @@ export const authReducer = authSlice.reducer;
 export const selectRole = (state: { auth: AuthState }): Role => state.auth.role;
 export const selectIsPlanner = (state: { auth: AuthState }): boolean =>
   state.auth.role === "planner";
+
+export const selectIsGuest = (state: { auth: AuthState }): boolean => state.auth.role === "guest";
+
+export const selectCanUseAi = (state: { auth: AuthState }): boolean => state.auth.role !== "guest";

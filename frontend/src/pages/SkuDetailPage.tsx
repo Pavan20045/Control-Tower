@@ -1,3 +1,4 @@
+import { useReviewerSignIn } from "../features/auth/ReviewerAccess";
 import { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 import { Link, useParams } from "react-router-dom";
@@ -20,6 +21,7 @@ export function SkuDetailPage() {
   const { id } = useParams<{ id: string }>();
   const skuId = Number(id);
   const role = useSelector(selectRole);
+  const signIn = useReviewerSignIn();
   const skuQuery = useGetSkuQuery(skuId, { skip: !Number.isFinite(skuId) });
   const [
     generateInsights,
@@ -398,7 +400,7 @@ export function SkuDetailPage() {
         <button
           type="button"
           disabled={loadingInsights || !Number.isFinite(skuId)}
-          onClick={() => generateInsights(skuId)}
+          onClick={role === "guest" ? signIn : () => generateInsights(skuId)}
         >
           {loadingInsights ? "Analyzing..." : "Generate Shortage Insights"}
         </button>

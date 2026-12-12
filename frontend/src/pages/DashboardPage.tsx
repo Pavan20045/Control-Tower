@@ -1,3 +1,6 @@
+import { SignInNotice } from "../features/auth/ReviewerAccess";
+import { useSelector } from "react-redux";
+import { selectIsGuest } from "../features/auth/authSlice";
 import { Link } from "react-router-dom";
 import { useGetAuditLogsQuery } from "../features/audit/auditApi";
 import { useGetLocationsQuery, useGetSkusQuery } from "../features/catalog/catalogApi";
@@ -31,7 +34,8 @@ export function DashboardPage() {
   const receiptsQuery = useGetReceiptsQuery({});
   const skusQuery = useGetSkusQuery();
   const locsQuery = useGetLocationsQuery();
-  const auditQuery = useGetAuditLogsQuery({ page: 1, page_size: 5 });
+  const isGuest = useSelector(selectIsGuest);
+  const auditQuery = useGetAuditLogsQuery({ page: 1, page_size: 5 }, { skip: isGuest });
 
   const isLoading =
     ordersQuery.isLoading ||
@@ -282,14 +286,18 @@ export function DashboardPage() {
             <h2 className={styles.cardTitle}>Recent Activities</h2>
             <Link to="/audit">View all</Link>
           </div>
-          <div className={styles.legendList}>
-            {recentLogs.map((a) => (
-              <Link key={a.id} to="/audit" className={styles.legendItem}>
-                <span>{a.activity_label ?? a.action}</span>
-                <span>{a.entity_label ?? `${a.entity_type} #${a.entity_id}`}</span>
-              </Link>
-            ))}
-          </div>
+          {isGuest ? (
+            <SignInNotice>Sign in to view recent operational and AI activity.</SignInNotice>
+          ) : (
+            <div className={styles.legendList}>
+              {recentLogs.map((a) => (
+                <Link key={a.id} to="/audit" className={styles.legendItem}>
+                  <span>{a.activity_label ?? a.action}</span>
+                  <span>{a.entity_label ?? a.entity_type + " #" + a.entity_id}</span>
+                </Link>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </section>

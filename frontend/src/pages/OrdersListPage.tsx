@@ -7,7 +7,8 @@ import { FormField } from "../components/FormField";
 import { Select } from "../components/Select";
 import { StatusText } from "../components/StatusText";
 import { ViewState } from "../components/ViewState";
-import { selectIsPlanner } from "../features/auth/authSlice";
+import { useReviewerSignIn } from "../features/auth/ReviewerAccess";
+import { selectIsGuest, selectIsPlanner } from "../features/auth/authSlice";
 import { CreateOrderDialog } from "../features/orders/CreateOrderDialog";
 import { useGetOrdersQuery } from "../features/orders/ordersApi";
 import { useDebounce } from "../hooks/useDebounce";
@@ -63,6 +64,8 @@ const COLUMNS: Column<OrderListItem>[] = [
 export function OrdersListPage() {
   const [sp, setSp] = useSearchParams();
   const isPlanner = useSelector(selectIsPlanner);
+  const isGuest = useSelector(selectIsGuest);
+  const signIn = useReviewerSignIn();
   const [createOpen, setCreateOpen] = useState(false);
 
   const qRaw = sp.get("q") ?? "";
@@ -117,8 +120,12 @@ export function OrdersListPage() {
             Manage customer demand, fulfillment commitments and shipment progress.
           </p>
         </div>
-        {isPlanner && (
-          <button type="button" className={styles.newBtn} onClick={() => setCreateOpen(true)}>
+        {(isPlanner || isGuest) && (
+          <button
+            type="button"
+            className={styles.newBtn}
+            onClick={isGuest ? signIn : () => setCreateOpen(true)}
+          >
             + Create Order
           </button>
         )}

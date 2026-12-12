@@ -1,3 +1,6 @@
+import { useSelector } from "react-redux";
+import { SignInNotice } from "../features/auth/ReviewerAccess";
+import { selectIsGuest } from "../features/auth/authSlice";
 import { Fragment, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useGetAuditLogsQuery } from "../features/audit/auditApi";
@@ -119,6 +122,7 @@ function buildDiffRows(
 }
 
 export function AuditLogPage() {
+  const isGuest = useSelector(selectIsGuest);
   const [searchParams, setSearchParams] = useSearchParams();
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [showUnchanged, setShowUnchanged] = useState(false);
@@ -130,15 +134,18 @@ export function AuditLogPage() {
   const sort = searchParams.get("sort") ?? "newest";
   const page = Math.max(1, Number(searchParams.get("page") ?? "1") || 1);
 
-  const auditQuery = useGetAuditLogsQuery({
-    entity_type: entityType || undefined,
-    action: action || undefined,
-    actor: actor || undefined,
-    role: role || undefined,
-    sort,
-    page,
-    page_size: 20,
-  });
+  const auditQuery = useGetAuditLogsQuery(
+    {
+      entity_type: entityType || undefined,
+      action: action || undefined,
+      actor: actor || undefined,
+      role: role || undefined,
+      sort,
+      page,
+      page_size: 20,
+    },
+    { skip: isGuest },
+  );
 
   function updateParam(key: string, value: string) {
     const next = new URLSearchParams(searchParams);
@@ -443,7 +450,11 @@ export function AuditLogPage() {
           </div>
         </FilterBar>
       </div>
-      <ViewState state={viewState} />
+      {isGuest ? (
+        <SignInNotice>Sign in to view the audit trail and change details.</SignInNotice>
+      ) : (
+        <ViewState state={viewState} />
+      )}
       <div className={styles.pagination}>
         <button
           type="button"

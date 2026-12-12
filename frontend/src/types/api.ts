@@ -1,4 +1,4 @@
-export type Role = "planner" | "support";
+export type Role = "planner" | "support" | "guest";
 export type Priority = "HIGH" | "MED" | "LOW";
 export type OrderStatus =
   "DRAFT" | "CONFIRMED" | "FULFILLING" | "PARTIALLY_SHIPPED" | "SHIPPED" | "CANCELED";

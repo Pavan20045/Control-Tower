@@ -14,6 +14,7 @@ class Role(str, Enum):
 
     PLANNER = "planner"
     SUPPORT = "support"
+    GUEST = "guest"
 
 
 @dataclass(frozen=True)
@@ -53,8 +54,22 @@ def get_current_user(authorization: str | None = Header(default=None)) -> User:
     raise UnauthorizedError("Invalid bearer token")
 
 
+def get_demo_reader(authorization: str | None = Header(default=None)) -> User:
+    """Allow anonymous use only at explicitly opted-in synthetic demo read routes."""
+    if authorization is None and settings.public_demo_read_only and not settings.local_demo:
+        return User(username="guest@reviewer.local", role=Role.GUEST)
+    return get_current_user(authorization)
+
+
 def require_planner(user: Annotated[User, Depends(get_current_user)]) -> User:
     """Ensure the authenticated user has the planner role."""
     if user.role != Role.PLANNER:
         raise ForbiddenError("Planner role required for this operation")
+    return user
+
+
+def require_communication_writer(user: Annotated[User, Depends(get_current_user)]) -> User:
+    """Support can save locally; shared hosted communication history is Planner-write only."""
+    if not settings.local_demo and user.role != Role.PLANNER:
+        raise ForbiddenError("Planner role required to save hosted communications")
     return user

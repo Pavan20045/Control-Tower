@@ -5,7 +5,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
-from app.core.auth import User, get_current_user, require_planner
+from app.core.auth import User, get_demo_reader, require_planner
 from app.core.database import get_db
 from app.schemas.catalog import SkuCreate, SkuResponse, SkuUpdate
 from app.services.catalog import SkuService
@@ -18,7 +18,7 @@ router = APIRouter(prefix="/skus", tags=["skus"])
 @router.get("", response_model=list[SkuResponse])
 def list_skus(
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    _: Annotated[User, Depends(get_demo_reader)],
 ) -> list[SkuResponse]:
     return [SkuResponse.model_validate(s) for s in SkuService(db).list_skus()]
 
@@ -50,7 +50,7 @@ def create_sku(
 def get_timeline(
     sku_id: int,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    _: Annotated[User, Depends(get_demo_reader)],
     location_ids: str | None = Query(default=None),
 ) -> list[TimelineEvent]:
     loc_list = [int(x) for x in location_ids.split(",") if x.strip()] if location_ids else None
@@ -61,7 +61,7 @@ def get_timeline(
 def get_sku(
     sku_id: int,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    _: Annotated[User, Depends(get_demo_reader)],
 ) -> SkuResponse:
     return SkuResponse.model_validate(SkuService(db).get_sku(sku_id))
 

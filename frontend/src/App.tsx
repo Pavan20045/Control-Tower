@@ -41,8 +41,8 @@ const ProcurementPage = lazy(() =>
 export function App() {
   return (
     <ReviewerGate>
-      {(onReviewerSignOut) => (
-        <AppShell onReviewerSignOut={onReviewerSignOut}>
+      {(onReviewerSignOut, onReviewerSignIn) => (
+        <AppShell onReviewerSignOut={onReviewerSignOut} onReviewerSignIn={onReviewerSignIn}>
           <Suspense fallback={<p>Loading page...</p>}>
             <Routes>
               <Route path="/" element={<Navigate to="/orders" replace />} />
