@@ -15,6 +15,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.clock import now_utc
 from app.core.database import Base
 from app.engine.types import SourceType
 
@@ -172,3 +173,17 @@ class Shipment(Base):
     qty: Mapped[int] = mapped_column(Integer, nullable=False)
     shipped_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     actor: Mapped[str] = mapped_column(String(128), nullable=False)
+
+
+class OrderCommunication(Base):
+    __tablename__ = "order_communications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    order_id: Mapped[int] = mapped_column(
+        ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    message: Mapped[str] = mapped_column(String(4000), nullable=False)
+    created_by: Mapped[str] = mapped_column(String(128), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=False), default=now_utc, nullable=False
+    )

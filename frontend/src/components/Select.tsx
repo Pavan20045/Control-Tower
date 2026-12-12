@@ -12,15 +12,18 @@ export function Select({
   value,
   options,
   onChange,
+  searchable = false,
   "aria-label": ariaLabel,
 }: {
   id?: string;
   value: string;
   options: SelectOption[];
   onChange: (value: string) => void;
+  searchable?: boolean;
   "aria-label"?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const wrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -41,6 +44,14 @@ export function Select({
   }, []);
 
   const current = options.find((o) => o.value === value);
+  const visible =
+    searchable && query.trim()
+      ? options.filter(
+          (o) =>
+            o.label.toLowerCase().includes(query.toLowerCase()) ||
+            o.value.toLowerCase().includes(query.toLowerCase()),
+        )
+      : options;
 
   return (
     <div className={styles.wrap} ref={wrapRef}>
@@ -58,7 +69,17 @@ export function Select({
       </button>
       {open && (
         <div className={styles.menu} role="listbox">
-          {options.map((opt) => {
+          {searchable && (
+            <input
+              type="search"
+              placeholder="Search..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onClick={(e) => e.stopPropagation()}
+              style={{ marginBottom: "0.35rem", width: "100%" }}
+            />
+          )}
+          {visible.map((opt) => {
             const selected = opt.value === value;
             return (
               <button

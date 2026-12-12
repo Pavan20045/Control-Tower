@@ -34,6 +34,9 @@ const AuditLogPage = lazy(() =>
 const DashboardPage = lazy(() =>
   import("./pages/DashboardPage").then((m) => ({ default: m.DashboardPage })),
 );
+const ProcurementPage = lazy(() =>
+  import("./pages/ProcurementPage").then((m) => ({ default: m.ProcurementPage })),
+);
 
 export function App() {
   return (
@@ -54,6 +57,7 @@ export function App() {
               <Route path="/locations/:id" element={<LocationDetailPage />} />
               <Route path="/audit" element={<AuditLogPage />} />
               <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/procurement" element={<ProcurementPage />} />
             </Routes>
           </Suspense>
         </AppShell>

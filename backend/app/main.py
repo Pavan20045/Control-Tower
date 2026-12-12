@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import Settings, settings
 from app.core.errors import register_error_handlers
 from app.core.logging import RequestIdMiddleware
-from app.routers import ai, auth, exceptions, health, locations, orders, skus, supply
+from app.routers import ai, auth, exceptions, health, locations, orders, procurement, skus, supply
 
 
 def create_app(config: Settings = settings) -> FastAPI:
@@ -28,6 +28,7 @@ def create_app(config: Settings = settings) -> FastAPI:
         skus.router,
         locations.router,
         supply.router,
+        procurement.router,
         orders.router,
         exceptions.router,
         ai.router,

@@ -310,7 +310,8 @@ export function AuditLogPage() {
                                       <div className={styles.techGrid}>
                                         <div className={styles.techCard}>
                                           <strong>Before</strong>
-                                          {a.before_json && Object.keys(a.before_json).length > 0 ? (
+                                          {a.before_json &&
+                                          Object.keys(a.before_json).length > 0 ? (
                                             <div className={styles.techKvList}>
                                               {Object.entries(a.before_json).map(([k, v]) => (
                                                 <div key={k} className={styles.techKvRow}>

@@ -268,3 +268,7 @@ backend\.venv\Scripts\pytest backend\tests
 - **Step B**: Fixed `PATCH /orders/{id}` to refresh exceptions when `requested_ship_date` changes; fixed `aiFlowReducer` to handle `GENERATE_ERROR` in `preview` state; added optional `uom` field to Create SKU dialog.
 - **Step C**: Updated `README.md` with database schema table, edge-case behavior, AI prompts/schemas/safety summary, bash command equivalents, Procurement stretch/limitations, requirement-to-file checklist, and Next Steps.
 - **Frontend**: `npm run lint` passed, `vitest` 28/28 passed, `npm run build` (`tsc -b && vite build`) passed.
+
+## Customer Message Draft & SKU Shortage Insights
+- Implemented `order_communications` (`546766cdc4f5_add_order_communications_table.py`), `generate_customer_message` (`customer_message_v1` with deterministic facts & `Details:` fallback), and `generate_shortage_insights` (`shortage_insights_v1` with `CONFIRMED`/`FULFILLING`/`PARTIALLY_SHIPPED`, line-scoped exceptions, deterministic recommendations, Pydantic validation, and `ai_interactions` audit logging on failure).
+- **Checks**: `ruff check`, `ruff format --check`, `mypy` (89 files), `prettier --check`, `eslint`, `tsc -b && vite build` all passed; new AI regression tests passed.

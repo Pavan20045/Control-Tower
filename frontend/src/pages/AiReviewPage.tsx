@@ -4,6 +4,7 @@ import { selectRole } from "../features/auth/authSlice";
 import {
   useConfirmProposalMutation,
   useCreateProposalMutation,
+  useGenerateShortageInsightsMutation,
   useGetProposalsQuery,
   usePreviewProposalMutation,
   useRejectProposalMutation,
@@ -61,6 +62,15 @@ export function AiReviewPage() {
   const [previewProposal] = usePreviewProposalMutation();
   const [confirmProposal] = useConfirmProposalMutation();
   const [rejectProposal] = useRejectProposalMutation();
+  const [
+    generateInsights,
+    {
+      data: insightsData,
+      isLoading: loadingInsights,
+      isError: insightsError,
+      error: insightsErrObj,
+    },
+  ] = useGenerateShortageInsightsMutation();
 
   if (role !== "planner") {
     return (
@@ -437,9 +447,7 @@ export function AiReviewPage() {
               className={styles.generateBtn}
               onClick={handleConfirm}
               disabled={
-                state.status === "confirming" ||
-                state.selectedIndices.length === 0 ||
-                !hasPreviewed
+                state.status === "confirming" || state.selectedIndices.length === 0 || !hasPreviewed
               }
             >
               {state.status === "confirming" ? "Confirming..." : "Confirm"}
@@ -469,6 +477,78 @@ export function AiReviewPage() {
 
       <h2>Past Proposals</h2>
       <ViewState state={proposalsState} />
+
+      <div style={{ marginTop: "2rem" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <h2>Shortage Insights (Advisory Only)</h2>
+          <button type="button" disabled={loadingInsights} onClick={() => generateInsights()}>
+            {loadingInsights ? "Analyzing..." : "Generate Shortage Insights"}
+          </button>
+        </div>
+        {loadingInsights && (
+          <p style={{ color: "var(--text-muted)", marginTop: "0.5rem" }}>
+            Analyzing SKU shortages...
+          </p>
+        )}
+        {insightsError && (
+          <div
+            role="alert"
+            style={{
+              color: "var(--color-danger)",
+              marginTop: "0.5rem",
+              display: "flex",
+              gap: "0.75rem",
+              alignItems: "center",
+            }}
+          >
+            <span>{parseApiError(insightsErrObj).message}</span>
+            <button type="button" onClick={() => generateInsights()}>
+              Retry
+            </button>
+          </div>
+        )}
+        {insightsData && insightsData.insights.length === 0 && (
+          <p style={{ color: "var(--text-muted)" }}>No active SKU shortages detected.</p>
+        )}
+        {insightsData && insightsData.insights.length > 0 && (
+          <div style={{ display: "grid", gap: "0.75rem", marginTop: "0.75rem" }}>
+            {insightsData.insights.map((ins) => (
+              <div
+                key={ins.sku_id}
+                style={{
+                  border: "1px solid var(--border-default)",
+                  borderRadius: 10,
+                  padding: "0.9rem 1rem",
+                  background: "var(--bg-surface)",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 600 }}>
+                  <span>
+                    {ins.sku_name} ({ins.sku_code})
+                  </span>
+                  <span>
+                    {ins.risk_level} — Shortage: {ins.shortage_qty}
+                    {ins.projected_shortage_date ? ` (by ${ins.projected_shortage_date})` : ""}
+                  </span>
+                </div>
+                <p
+                  style={{ margin: "0.35rem 0", fontSize: "0.875rem", color: "var(--text-muted)" }}
+                >
+                  Causes: {ins.causes.join(", ")} | Orders: {ins.affected_orders.join(", ") || "—"}
+                  {ins.affected_warehouses.length > 0
+                    ? ` | Warehouses: ${ins.affected_warehouses.join(", ")}`
+                    : ""}
+                </p>
+                <ul style={{ margin: "0.35rem 0 0", paddingLeft: "1.2rem", fontSize: "0.875rem" }}>
+                  {ins.recommended_actions.map((act, idx) => (
+                    <li key={idx}>{act}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </section>
   );
 }

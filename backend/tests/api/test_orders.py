@@ -682,6 +682,4 @@ def test_patch_requested_ship_date_refreshes_exceptions(client: TestClient) -> N
     assert r_patch.status_code == 200
     ex2_raw = client.get("/api/v1/exceptions?status=open", headers=PLANNER).json()
     ex2 = ex2_raw if isinstance(ex2_raw, list) else ex2_raw.get("rows", [])
-    assert any(
-        ex["order_id"] == o["id"] and ex["type"] == "LATE_PROMISE" for ex in ex2
-    ), ex2_raw
+    assert any(ex["order_id"] == o["id"] and ex["type"] == "LATE_PROMISE" for ex in ex2), ex2_raw

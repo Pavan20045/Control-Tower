@@ -263,6 +263,39 @@ export const ordersApi = baseApi.injectEndpoints({
         `/orders/${orderId}/lines/${lineId}/reassign-preview?location_id=${locationId}`,
       providesTags: ["order", "inventory", "receipts"],
     }),
+    generateCustomerMessage: builder.mutation<
+      {
+        order_id: number;
+        order_number: string;
+        customer_name: string;
+        message: string;
+        advisory_only: boolean;
+      },
+      number
+    >({
+      query: (orderId) => ({
+        url: `/ai/orders/${orderId}/customer-message`,
+        method: "POST",
+      }),
+    }),
+    getOrderCommunications: builder.query<
+      { id: number; order_id: number; message: string; created_by: string; created_at: string }[],
+      number
+    >({
+      query: (orderId) => `/orders/${orderId}/communications`,
+      providesTags: (_r, _e, orderId) => [{ type: "order", id: orderId }],
+    }),
+    saveOrderCommunication: builder.mutation<
+      { id: number; order_id: number; message: string; created_by: string; created_at: string },
+      { orderId: number; message: string }
+    >({
+      query: ({ orderId, message }) => ({
+        url: `/orders/${orderId}/communications`,
+        method: "POST",
+        body: { message },
+      }),
+      invalidatesTags: (_r, _e, { orderId }) => [{ type: "order", id: orderId }, "audit"],
+    }),
   }),
 });
 
@@ -282,4 +315,7 @@ export const {
   useAddOrderLineMutation,
   useUpdateOrderLineMutation,
   useDeleteOrderLineMutation,
+  useGenerateCustomerMessageMutation,
+  useGetOrderCommunicationsQuery,
+  useSaveOrderCommunicationMutation,
 } = ordersApi;

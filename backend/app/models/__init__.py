@@ -4,6 +4,13 @@ from app.models.catalog import Location, Sku, SkuLock
 from app.models.exceptions import OrderException
 from app.models.idempotency import IdempotencyKey
 from app.models.orders import Allocation, LinePlan, Order, OrderLine, Shipment
+from app.models.procurement import (
+    PurchaseOrder,
+    PurchaseOrderLine,
+    PurchaseOrderStatus,
+    Supplier,
+    SupplierSku,
+)
 from app.models.supply import InventoryBalance, InventoryTransaction, Receipt, ReceiptEvent
 
 __all__ = [
@@ -19,9 +26,14 @@ __all__ = [
     "Order",
     "OrderException",
     "OrderLine",
+    "PurchaseOrder",
+    "PurchaseOrderLine",
+    "PurchaseOrderStatus",
     "Receipt",
     "ReceiptEvent",
     "Shipment",
     "Sku",
     "SkuLock",
+    "Supplier",
+    "SupplierSku",
 ]

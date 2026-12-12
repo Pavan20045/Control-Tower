@@ -46,3 +46,10 @@ Context includes: order header, line plans, allocations, dependent receipts, and
 - **OpenAI**: `AI_PROVIDER=openai`, `AI_BASE_URL=https://api.openai.com/v1`, `AI_MODEL=gpt-4o-mini`, `AI_API_KEY=<key>`.
 - **Gemini (OpenAI-compatible)**: `AI_PROVIDER=openai`, `AI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`, `AI_MODEL=gemini-2.5-flash`, `AI_API_KEY=<key>`.
 - **Smoke test**: `python -m scripts.ai_smoke` from `backend/` (refuses `AI_PROVIDER=mock`, rolls back all DB changes).
+
+
+## Customer Message Draft & SKU Shortage Insights
+
+Both optional AI features are logged in `ai_interactions` under `feature="EXCEPTION_SUMMARY"` and distinguished by `prompt_version`:
+- `customer_message_v1` (`POST /api/v1/ai/orders/{id}/customer-message`): Sends deterministic order/line/source/risk/option/next-update facts. If any receipt or location code from the facts is missing in the generated text, appends a deterministic `Details:` block. Support and Planner can save approved drafts to `order_communications` (`POST /api/v1/orders/{id}/communications`).
+- `shortage_insights_v1` (`POST /api/v1/ai/shortage-insights`): Computes deterministic SKU shortages (`CONFIRMED`, `FULFILLING`, `PARTIALLY_SHIPPED`), line-scoped exceptions, and recommendations (pull forward, rebalance, reprioritize). AI output is validated against a Pydantic schema; invalid/failed responses fall back to deterministic text and still record an `ai_interactions` audit row.

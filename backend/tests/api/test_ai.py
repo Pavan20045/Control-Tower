@@ -533,3 +533,298 @@ def test_ambiguous_or_incomplete_delay_requests_clarification(client: TestClient
             client.get(f"/api/v1/ai/proposals/{body['id']}", headers=PLANNER).json()["status"]
             == "PENDING"
         )
+
+
+def test_ai_customer_message_draft_and_save(client: TestClient) -> None:
+    sku_resp = client.post(
+        "/api/v1/skus",
+        json={
+            "sku_code": "MSG-SKU-1",
+            "name": "Message Widget",
+            "uom": "each",
+            "lead_time_days": 5,
+        },
+        headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "msg-sku-1"},
+    )
+    assert sku_resp.status_code == 201
+    sku_id = sku_resp.json()["id"]
+
+    ord_resp = client.post(
+        "/api/v1/orders",
+        json={
+            "order_number": "ORD-MSG-1",
+            "customer_name": "Acme Corp",
+            "priority": "HIGH",
+            "lines": [{"sku_id": sku_id, "requested_qty": 10}],
+        },
+        headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "msg-ord-1"},
+    )
+    assert ord_resp.status_code == 201
+    order_id = ord_resp.json()["id"]
+
+    # Support can generate a customer message draft (non-destructive)
+    draft_resp = client.post(
+        f"/api/v1/ai/orders/{order_id}/customer-message",
+        headers={"Authorization": "Bearer support-token"},
+    )
+    assert draft_resp.status_code == 200
+    body = draft_resp.json()
+    assert body["order_number"] == "ORD-MSG-1"
+    assert body["customer_name"] == "Acme Corp"
+    assert body["advisory_only"] is True
+    assert "ORD-MSG-1" in body["message"]
+
+    # Save approved message
+    save_resp = client.post(
+        f"/api/v1/orders/{order_id}/communications",
+        json={"message": body["message"]},
+        headers={"Authorization": "Bearer support-token"},
+    )
+    assert save_resp.status_code == 201
+    saved = save_resp.json()
+    assert saved["order_id"] == order_id
+    assert saved["created_by"] == "support@controltower.local"
+
+    # List saved communications
+    list_resp = client.get(
+        f"/api/v1/orders/{order_id}/communications",
+        headers={"Authorization": "Bearer planner-token"},
+    )
+    assert list_resp.status_code == 200
+    assert len(list_resp.json()) == 1
+    assert list_resp.json()[0]["id"] == saved["id"]
+
+
+def test_ai_shortage_insights(client: TestClient) -> None:
+    sku_resp = client.post(
+        "/api/v1/skus",
+        json={
+            "sku_code": "INS-SKU-1",
+            "name": "Insight Widget",
+            "uom": "each",
+            "lead_time_days": 7,
+        },
+        headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "ins-sku-1"},
+    )
+    assert sku_resp.status_code == 201
+    sku_id = sku_resp.json()["id"]
+
+    ord_resp = client.post(
+        "/api/v1/orders",
+        json={
+            "order_number": "ORD-INS-1",
+            "customer_name": "Globex",
+            "priority": "HIGH",
+            "lines": [{"sku_id": sku_id, "requested_qty": 12}],
+        },
+        headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "ins-ord-1"},
+    )
+    assert ord_resp.status_code == 201
+    order_id = ord_resp.json()["id"]
+    client.post(
+        f"/api/v1/orders/{order_id}/confirm",
+        json={"version": 1},
+        headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "ins-conf-1"},
+    )
+
+    resp = client.post(
+        f"/api/v1/ai/shortage-insights?sku_id={sku_id}",
+        headers={"Authorization": "Bearer support-token"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["advisory_only"] is True
+    assert len(body["insights"]) == 1
+    ins = body["insights"][0]
+    assert ins["sku_code"] == "INS-SKU-1"
+    assert ins["shortage_qty"] == 12
+    assert ins["risk_level"] == "CRITICAL"
+    assert "ORD-INS-1" in ins["affected_orders"]
+
+
+def test_customer_message_o2001_split_and_stub_fallback(
+    client: TestClient, monkeypatch: object
+) -> None:
+    sku_id = client.post(
+        "/api/v1/skus",
+        json={"sku_code": "CM-SKU-1", "name": "CM Widget", "uom": "each", "lead_time_days": 5},
+        headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "cm-sku-1"},
+    ).json()["id"]
+    loc_id = client.post(
+        "/api/v1/locations",
+        json={"code": "NJ-CM", "name": "NJ CM DC", "timezone": "UTC"},
+        headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "cm-loc-1"},
+    ).json()["id"]
+    client.post(
+        "/api/v1/inventory/adjust",
+        json={
+            "sku_id": sku_id,
+            "location_id": loc_id,
+            "delta_qty": 4,
+            "version": 0,
+            "reason": "init",
+        },
+        headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "cm-adj-1"},
+    )
+    client.post(
+        "/api/v1/receipts",
+        json={
+            "receipt_code": "R-101",
+            "sku_id": sku_id,
+            "location_id": loc_id,
+            "quantity": 2,
+            "expected_arrival_time": "2026-12-20T12:00:00",
+        },
+        headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "cm-rec-1"},
+    )
+    ord_id = client.post(
+        "/api/v1/orders",
+        json={
+            "order_number": "O-2001",
+            "customer_name": "Stark",
+            "priority": "HIGH",
+            "requested_ship_date": "2026-12-15",
+            "lines": [{"sku_id": sku_id, "requested_qty": 6}],
+        },
+        headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "cm-ord-1"},
+    ).json()["id"]
+    client.post(
+        f"/api/v1/orders/{ord_id}/confirm",
+        json={"version": 1},
+        headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "cm-conf-1"},
+    )
+
+    # 1. Mock provider
+    r_mock = client.post(
+        f"/api/v1/ai/orders/{ord_id}/customer-message",
+        headers={"Authorization": "Bearer support-token"},
+    )
+    assert r_mock.status_code == 200
+    msg = r_mock.json()["message"]
+    assert "NJ-CM" in msg
+    assert "R-101" in msg
+    assert "4" in msg and "2" in msg
+    assert "Risk:" in msg
+    assert "Options:" in msg
+    assert "Next update: 2026-12-20" in msg
+
+    # 2. Stub provider returning generic text -> appends Details section
+    class _StubProvider:
+        name = "stub"
+        model = "stub-1"
+
+        def complete(self, _sys: str, _usr: str) -> str:
+            return '{"message": "Your order is being processed."}'
+
+    monkeypatch.setattr("app.services.ai_summary.get_ai_provider", lambda: _StubProvider())  # type: ignore[attr-defined]
+    r_stub = client.post(
+        f"/api/v1/ai/orders/{ord_id}/customer-message",
+        headers={"Authorization": "Bearer support-token"},
+    )
+    assert r_stub.status_code == 200
+    stub_msg = r_stub.json()["message"]
+    assert "Details:" in stub_msg
+    assert "NJ-CM" in stub_msg
+    assert "R-101" in stub_msg
+
+
+def test_shortage_insights_scoped_exceptions_and_fulfilling(client: TestClient) -> None:
+    s1 = client.post(
+        "/api/v1/skus",
+        json={"sku_code": "SC-SKU-1", "name": "Scoped 1", "uom": "each", "lead_time_days": 5},
+        headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "sc-sku-1"},
+    ).json()["id"]
+    s2 = client.post(
+        "/api/v1/skus",
+        json={"sku_code": "SC-SKU-2", "name": "Scoped 2", "uom": "each", "lead_time_days": 5},
+        headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "sc-sku-2"},
+    ).json()["id"]
+    loc_id = client.post(
+        "/api/v1/locations",
+        json={"code": "NJ-SC", "name": "NJ SC", "timezone": "UTC"},
+        headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "sc-loc-1"},
+    ).json()["id"]
+    client.post(
+        "/api/v1/inventory/adjust",
+        json={"sku_id": s1, "location_id": loc_id, "delta_qty": 5, "version": 0, "reason": "init"},
+        headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "sc-adj-1"},
+    )
+    ord_id = client.post(
+        "/api/v1/orders",
+        json={
+            "order_number": "ORD-SC-1",
+            "customer_name": "Wayne",
+            "priority": "HIGH",
+            "lines": [
+                {"sku_id": s1, "requested_qty": 5},
+                {"sku_id": s2, "requested_qty": 4},
+            ],
+        },
+        headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "sc-ord-1"},
+    ).json()["id"]
+    client.post(
+        f"/api/v1/orders/{ord_id}/confirm",
+        json={"version": 1},
+        headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "sc-conf-1"},
+    )
+    client.post(
+        f"/api/v1/orders/{ord_id}/release",
+        json={"version": 2},
+        headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "sc-rel-1"},
+    )
+
+    resp = client.post(
+        "/api/v1/ai/shortage-insights",
+        headers={"Authorization": "Bearer support-token"},
+    )
+    assert resp.status_code == 200
+    items = {i["sku_code"]: i for i in resp.json()["insights"]}
+    assert "SC-SKU-1" not in items
+    assert "SC-SKU-2" in items
+    assert items["SC-SKU-2"]["shortage_qty"] == 4
+    assert "BACKORDER" in items["SC-SKU-2"]["causes"]
+
+
+def test_shortage_insights_logs_audit_row_on_provider_failure(
+    client: TestClient, monkeypatch: object
+) -> None:
+    s1 = client.post(
+        "/api/v1/skus",
+        json={"sku_code": "FAIL-SKU-1", "name": "Fail Widget", "uom": "each", "lead_time_days": 5},
+        headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "fl-sku-1"},
+    ).json()["id"]
+    ord_id = client.post(
+        "/api/v1/orders",
+        json={
+            "order_number": "ORD-FL-1",
+            "customer_name": "Oscorp",
+            "priority": "MED",
+            "lines": [{"sku_id": s1, "requested_qty": 3}],
+        },
+        headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "fl-ord-1"},
+    ).json()["id"]
+    client.post(
+        f"/api/v1/orders/{ord_id}/confirm",
+        json={"version": 1},
+        headers={"Authorization": "Bearer planner-token", "Idempotency-Key": "fl-conf-1"},
+    )
+
+    class _FailingProvider:
+        name = "failing"
+        model = "fail-1"
+
+        def complete(self, _sys: str, _usr: str) -> str:
+            raise RuntimeError("provider down")
+
+    monkeypatch.setattr("app.services.ai_summary.get_ai_provider", lambda: _FailingProvider())  # type: ignore[attr-defined]
+    resp = client.post(
+        f"/api/v1/ai/shortage-insights?sku_id={s1}",
+        headers={"Authorization": "Bearer support-token"},
+    )
+    assert resp.status_code == 200
+    assert len(resp.json()["insights"]) == 1
+    interactions = client.get(
+        "/api/v1/ai/interactions",
+        headers={"Authorization": "Bearer planner-token"},
+    ).json()
+    assert any(i["prompt_version"] == "shortage_insights_v1" and i["error"] for i in interactions)

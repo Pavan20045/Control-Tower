@@ -112,3 +112,43 @@ class AIInteractionResponse(BaseModel):
     error: str | None
     actor: str
     created_at: datetime
+
+
+class CustomerMessageDraftResponse(BaseModel):
+    order_id: int
+    order_number: str
+    customer_name: str
+    message: str
+    advisory_only: bool = True
+
+
+class OrderCommunicationCreate(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+
+
+class OrderCommunicationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    order_id: int
+    message: str
+    created_by: str
+    created_at: datetime
+
+
+class ShortageInsightItem(BaseModel):
+    sku_id: int
+    sku_code: str
+    sku_name: str
+    shortage_qty: int
+    projected_shortage_date: str | None = None
+    risk_level: str
+    causes: list[str]
+    affected_warehouses: list[str]
+    affected_orders: list[str]
+    recommended_actions: list[str]
+
+
+class ShortageInsightsResponse(BaseModel):
+    insights: list[ShortageInsightItem]
+    advisory_only: bool = True
