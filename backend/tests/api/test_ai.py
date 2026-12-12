@@ -452,8 +452,10 @@ def test_two_client_confirm_mismatch_returns_409_without_mutation(
     with patch("app.services.ai_proposals.get_ai_provider") as mock_get:
         mock_get.return_value.complete.return_value = (
             '{"actions": ['
-            '{"type": "DELAY_RECEIPT", "receipt_code": "R-AI-1", "days": 2, "confidence": 0.9, "explanation": "A"},'
-            '{"type": "DELAY_RECEIPT", "receipt_code": "R-AI-1", "days": 4, "confidence": 0.9, "explanation": "B"}'
+            '{"type": "DELAY_RECEIPT", "receipt_code": "R-AI-1", "days": 2, '
+            '"confidence": 0.9, "explanation": "A"},'
+            '{"type": "DELAY_RECEIPT", "receipt_code": "R-AI-1", "days": 4, '
+            '"confidence": 0.9, "explanation": "B"}'
             "]}"
         )
         prop = client.post(

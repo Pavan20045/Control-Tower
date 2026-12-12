@@ -6,7 +6,9 @@ LOCK TABLE deepfabric.allocations, deepfabric.ai_interactions, deepfabric.ai_pro
  deepfabric.audit_log, deepfabric.idempotency_keys, deepfabric.inventory_balances,
  deepfabric.inventory_transactions, deepfabric.line_plans, deepfabric.locations,
  deepfabric.order_exceptions, deepfabric.order_lines, deepfabric.orders, deepfabric.receipt_events,
- deepfabric.receipts, deepfabric.shipments, deepfabric.sku_locks, deepfabric.skus
+ deepfabric.receipts, deepfabric.shipments, deepfabric.sku_locks, deepfabric.skus,
+ deepfabric.suppliers, deepfabric.supplier_skus, deepfabric.purchase_orders,
+ deepfabric.purchase_order_lines
  IN ACCESS EXCLUSIVE MODE;
 DO $guard$
 DECLARE t record; has_rows boolean;
