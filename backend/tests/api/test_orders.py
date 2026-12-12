@@ -669,7 +669,9 @@ def test_patch_requested_ship_date_refreshes_exceptions(client: TestClient) -> N
         headers={**PLANNER, "Idempotency-Key": "creqdate"},
     )
     d1 = client.get(f"/api/v1/orders/{o['id']}", headers=PLANNER).json()
-    assert not any(ex["exception_type"] == "LATE_PROMISE" for ex in d1["exceptions"])
+    ex1_raw = client.get("/api/v1/exceptions?status=open", headers=PLANNER).json()
+    ex1 = ex1_raw if isinstance(ex1_raw, list) else ex1_raw.get("rows", [])
+    assert not any(ex["order_id"] == o["id"] and ex["type"] == "LATE_PROMISE" for ex in ex1)
 
     # Patch requested_ship_date to an earlier date than promised_ship_date -> LATE_PROMISE opens
     r_patch = client.patch(
@@ -678,8 +680,8 @@ def test_patch_requested_ship_date_refreshes_exceptions(client: TestClient) -> N
         headers=PLANNER,
     )
     assert r_patch.status_code == 200
-    d2 = client.get(f"/api/v1/orders/{o['id']}", headers=PLANNER).json()
+    ex2_raw = client.get("/api/v1/exceptions?status=open", headers=PLANNER).json()
+    ex2 = ex2_raw if isinstance(ex2_raw, list) else ex2_raw.get("rows", [])
     assert any(
-        ex["exception_type"] == "LATE_PROMISE" and ex["status"] == "OPEN"
-        for ex in d2["exceptions"]
-    )
+        ex["order_id"] == o["id"] and ex["type"] == "LATE_PROMISE" for ex in ex2
+    ), ex2_raw
