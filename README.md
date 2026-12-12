@@ -8,7 +8,7 @@ A standalone web application for promising ship dates accurately, monitoring ful
 
 **Optional hosted demo (synthetic data):** [Open the demo](https://deepfabric-control-tower.onrender.com) · [Backend health](https://deepfabric-control-tower-api.onrender.com/api/v1/health).
 
-The hosted demo opens without a code and every module stays visible. Use **Reviewer sign-in** when a page or action needs your separate Planner or Support credential. Only synthetic data belongs on the hosted demo. Support can view communication history and generate or copy drafts; saving a draft on the hosted demo requires Planner access. Keep credentials out of links and public documents. If the free API is waking up, give it a moment to load. Do not confirm changes on the shared demo unless you intend to change its state.
+The hosted demo opens without a code and every module stays visible. Use **Reviewer sign-in** when a page or action needs your separate Planner or Support credential. Only synthetic data belongs on the hosted demo. Support can view communication history and generate or copy drafts; saving a draft on the hosted demo requires Planner access. Sign-in stays active across page refreshes in a browser that accepts the secure session cookie. Sessions expire after eight hours, on sign-out, or if the backend restarts; simply sign in again when needed. Keep credentials out of links and public documents. If the free API is waking up, give it a moment to load. Do not confirm changes on the shared demo unless you intend to change its state.
 
 Supabase PostgreSQL is an additional hosting option, not a replacement for the assignment's MySQL path. The [hosted deployment runbook](docs/RENDER_HOSTED_DEMO.md) covers Render, TLS, separate database roles, and guarded sample import. The development seed resets local application tables; never run it against the hosted database. Free hosting may start slowly after inactivity, and a live free-tier AI provider may throttle requests. Local mock AI remains the deterministic reviewer fallback.
 
@@ -134,7 +134,7 @@ cd frontend && npm run lint && npm run format:check && npm test && npm run build
 ## Architecture & Request Flow
 
 1. **UI -> Redux**: User submits a form; `useIdempotentKey` attaches a UUID `Idempotency-Key` header.
-2. **RTK Query -> API**: `fetchBaseQuery` sends `Authorization: Bearer <credential>` to `/api/v1/...`.
+2. **RTK Query -> API**: The hosted UI exchanges the reviewer credential once for an opaque, HTTP-only session cookie and verifies its role at `/api/v1/me` before restoring access. The API also accepts Bearer authentication; local development uses the existing role-switcher tokens.
 3. **Validation**: FastAPI + Pydantic validate input; `require_planner` enforces RBAC.
 4. **Transaction & Lock**: Service acquires `SELECT ... FOR UPDATE` on `sku_locks` in ascending `sku_id` order (`READ COMMITTED` isolation), checks `version` (`409` if stale), mutates state, and writes `audit_log`.
 5. **Engine**: `recompute_skus` runs the pure `app/engine/allocation.py`, atomically replaces `line_plans` and `allocations` for the locked SKUs, and refreshes `order_exceptions`.

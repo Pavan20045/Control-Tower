@@ -1,9 +1,12 @@
-from fastapi import FastAPI
+from collections.abc import Awaitable, Callable
+
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import Settings, settings
 from app.core.errors import register_error_handlers
 from app.core.logging import RequestIdMiddleware
+from app.core.reviewer_sessions import SESSION_COOKIE, ReviewerSessions
 from app.routers import ai, auth, exceptions, health, locations, orders, procurement, skus, supply
 
 
@@ -16,10 +19,24 @@ def create_app(config: Settings = settings) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=config.allowed_origins,
-        allow_credentials=False,
+        allow_credentials=not config.local_demo,
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
     )
+    app.state.reviewer_sessions = ReviewerSessions()
+
+    @app.middleware("http")
+    async def prevent_session_caching(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        response = await call_next(request)
+        if SESSION_COOKIE in request.cookies or request.url.path in {
+            "/api/v1/me",
+            "/api/v1/reviewer-session",
+        }:
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
     app.add_middleware(RequestIdMiddleware)
     register_error_handlers(app)
     for router in (

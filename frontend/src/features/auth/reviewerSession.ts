@@ -1,26 +1,66 @@
-const STORAGE_KEY = "df_reviewer_credential";
-let activeCredential: string | null = null;
+import { apiBaseUrl } from "../../app/apiConfig";
+import type { Role } from "../../types/api";
 
-export function reviewerCredential(): string | null {
-  if (activeCredential) return activeCredential;
+// No credential or session ID is stored in JavaScript. This counter distinguishes
+// in-flight requests from earlier sign-ins; the cookie is managed by the browser.
+let verifiedSession: number | null = null;
+let generation = 0;
+
+export function activeReviewerSession() {
+  return verifiedSession;
+}
+
+export function markReviewerSession(signedIn: boolean) {
+  generation += 1;
+  verifiedSession = signedIn ? generation : null;
+}
+
+function requestOptions(signal?: AbortSignal): RequestInit {
+  return { cache: "no-store", credentials: "include", redirect: "error", signal };
+}
+
+async function readRole(response: Response): Promise<Role> {
+  if (response.status === 401) return "guest";
+  if (!response.ok) throw new Error("Reviewer verification failed");
+  const { role } = await response.json();
+  if (role !== "support" && role !== "planner" && role !== "guest") {
+    throw new Error("Invalid reviewer role");
+  }
+  return role;
+}
+
+export function clearLegacyReviewerCredential() {
+  // Remove the previous release's plaintext credential without reading or reusing it.
   try {
-    const stored = window.sessionStorage.getItem(STORAGE_KEY);
-    if (stored) activeCredential = stored;
-    return stored;
+    window.sessionStorage.removeItem("df_reviewer_credential");
   } catch {
-    return null;
+    // Restricted browser storage does not prevent use of a secure session cookie.
   }
 }
 
-export function rememberReviewerCredential(credential: string | null): void {
-  activeCredential = credential;
-  try {
-    if (credential) {
-      window.sessionStorage.setItem(STORAGE_KEY, credential);
-    } else {
-      window.sessionStorage.removeItem(STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage errors in restricted environments
-  }
+export async function restoreReviewerSession(signal?: AbortSignal) {
+  return readRole(await fetch(apiBaseUrl + "/me", requestOptions(signal)));
+}
+
+export async function startReviewerSession(credential: string) {
+  const role = await readRole(
+    await fetch(apiBaseUrl + "/reviewer-session", {
+      ...requestOptions(AbortSignal.timeout(75_000)),
+      method: "POST",
+      headers: { Authorization: "Bearer " + credential },
+    }),
+  );
+  if (role === "guest") return role;
+  // A successful credential exchange is not enough: verify the browser kept the cookie.
+  const verified = await restoreReviewerSession(AbortSignal.timeout(30_000));
+  if (role !== verified) throw new Error("Reviewer session cookie not available");
+  return verified;
+}
+
+export async function endReviewerSession() {
+  const response = await fetch(apiBaseUrl + "/reviewer-session", {
+    ...requestOptions(AbortSignal.timeout(30_000)),
+    method: "DELETE",
+  });
+  if (!response.ok) throw new Error("Could not sign out");
 }

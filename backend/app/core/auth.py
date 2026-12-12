@@ -3,10 +3,12 @@ from enum import Enum
 from hmac import compare_digest
 from typing import Annotated
 
-from fastapi import Depends, Header
+from fastapi import Depends, Header, Request
+from pydantic import BaseModel
 
 from app.core.config import settings
 from app.core.errors import ForbiddenError, UnauthorizedError
+from app.core.reviewer_sessions import SESSION_COOKIE, ReviewerSessions
 
 
 class Role(str, Enum):
@@ -25,6 +27,10 @@ class User:
     role: Role
 
 
+class ReviewerResponse(BaseModel):
+    role: Role
+
+
 # Legacy credentials are accepted only in explicit local modes.
 _TOKEN_REGISTRY: dict[str, User] = {
     "planner-token": User(username="planner@controltower.local", role=Role.PLANNER),
@@ -32,7 +38,7 @@ _TOKEN_REGISTRY: dict[str, User] = {
 }
 
 
-def get_current_user(authorization: str | None = Header(default=None)) -> User:
+def get_bearer_user(authorization: str | None = Header(default=None)) -> User:
     """Validate Bearer token and return the authenticated User."""
     if not authorization or not authorization.startswith("Bearer "):
         raise UnauthorizedError("Missing or invalid Authorization header")
@@ -54,11 +60,37 @@ def get_current_user(authorization: str | None = Header(default=None)) -> User:
     raise UnauthorizedError("Invalid bearer token")
 
 
-def get_demo_reader(authorization: str | None = Header(default=None)) -> User:
+def require_reviewer_origin(request: Request) -> None:
+    # CORS blocks reading a response, not sending a simple cross-site request.
+    if settings.local_demo or request.headers.get("origin") not in settings.allowed_origins:
+        raise ForbiddenError("Untrusted reviewer session origin")
+
+
+def get_current_user(request: Request, authorization: str | None = Header(default=None)) -> User:
+    if authorization is not None:
+        return get_bearer_user(authorization)
+    key = request.cookies.get(SESSION_COOKIE)
+    if key is not None and not settings.local_demo:
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            require_reviewer_origin(request)
+        sessions: ReviewerSessions = request.app.state.reviewer_sessions
+        role = sessions.get_role(key)
+        if role in {Role.PLANNER.value, Role.SUPPORT.value}:
+            return User(username=f"{role}@reviewer.local", role=Role(role))
+        raise UnauthorizedError("Reviewer session expired")
+    return get_bearer_user(None)
+
+
+def get_demo_reader(request: Request, authorization: str | None = Header(default=None)) -> User:
     """Allow anonymous use only at explicitly opted-in synthetic demo read routes."""
-    if authorization is None and settings.public_demo_read_only and not settings.local_demo:
+    if (
+        authorization is None
+        and SESSION_COOKIE not in request.cookies
+        and settings.public_demo_read_only
+        and not settings.local_demo
+    ):
         return User(username="guest@reviewer.local", role=Role.GUEST)
-    return get_current_user(authorization)
+    return get_current_user(request, authorization)
 
 
 def require_planner(user: Annotated[User, Depends(get_current_user)]) -> User:

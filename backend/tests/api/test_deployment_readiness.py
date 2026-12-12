@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy.pool import QueuePool
 
-from app.core import auth
+from app.core import auth, reviewer_sessions
 from app.core.config import Settings
 from app.core.database import build_engine
 from app.main import create_app
@@ -86,7 +86,7 @@ def test_production_preflight_exact_origin_only() -> None:
         )
         assert res.status_code == status
         assert res.headers.get("access-control-allow-origin") == (origin if status == 200 else None)
-        assert "access-control-allow-credentials" not in res.headers
+        assert res.headers.get("access-control-allow-credentials") == "true"
     with pytest.raises(ValidationError, match="exact origins"):
         hosted(cors_origins=["*"])
     with pytest.raises(ValidationError, match="exact origins"):
@@ -125,3 +125,65 @@ def test_pool_defaults_and_hosted_overrides(monkeypatch: pytest.MonkeyPatch) -> 
         assert engine.pool._max_overflow == 0
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize(("token", "role"), [(PLANNER, "planner"), (SUPPORT, "support")])
+def test_reviewer_session_refresh_and_logout(
+    monkeypatch: pytest.MonkeyPatch, token: str, role: str
+) -> None:
+    config = hosted(public_demo_read_only=True)
+    monkeypatch.setattr(auth, "settings", config)
+    client = TestClient(create_app(config), base_url="https://api.example")
+    assert client.get("/api/v1/me").json() == {"role": "guest"}
+    headers = {"Authorization": f"Bearer {token}", "Origin": ORIGIN}
+    login = client.post("/api/v1/reviewer-session", headers=headers)
+    assert login.status_code == 200
+    assert login.headers["Cache-Control"] == "no-store"
+    cookie = login.headers["Set-Cookie"]
+    for attribute in ("Secure", "HttpOnly", "SameSite=None", "Partitioned", "Path=/"):
+        assert attribute in cookie
+    assert token not in cookie and token not in login.text and "Domain=" not in cookie
+    me = client.get("/api/v1/me", headers={"Origin": ORIGIN})
+    assert me.json() == {"role": role}
+    assert me.headers["Cache-Control"] == "no-store"
+    assert "Location" not in me.headers
+    assert client.get("/api/v1/me", headers={"Authorization": "Bearer invalid"}).status_code == 401
+
+    # Cookie-backed mutations require an exact origin; Support cannot elevate its role.
+    for origin in ("https://foreign.example", None):
+        unsafe_headers = {"Origin": origin} if origin is not None else {}
+        assert client.post("/api/v1/inventory/adjust", headers=unsafe_headers).status_code == 403
+        assert client.delete("/api/v1/reviewer-session", headers=unsafe_headers).status_code == 403
+    if role == "support":
+        assert client.post("/api/v1/inventory/adjust", headers={"Origin": ORIGIN}).status_code == 403
+
+    logout = client.delete("/api/v1/reviewer-session", headers={"Origin": ORIGIN})
+    assert logout.status_code == 204
+    assert "Max-Age=0" in logout.headers["Set-Cookie"]
+    assert "Partitioned" in logout.headers["Set-Cookie"]
+    assert client.get("/api/v1/me").json() == {"role": "guest"}
+    assert client.get("/api/v1/me", headers={"Cookie": cookie.split(";")[0]}).status_code == 401
+
+
+def test_reviewer_sessions_fail_closed_on_bad_credential_origin_and_expiry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = hosted(public_demo_read_only=True)
+    monkeypatch.setattr(auth, "settings", config)
+    client = TestClient(create_app(config), base_url="https://api.example")
+    clock = 100.0
+    monkeypatch.setattr(reviewer_sessions, "monotonic", lambda: clock)
+    for origin, credential, status in (
+        (ORIGIN, "planner-token", 401),
+        (ORIGIN + ".invalid", PLANNER, 403),
+        (ORIGIN, PLANNER, 200),
+    ):
+        login = client.post(
+            "/api/v1/reviewer-session",
+            headers={"Origin": origin, "Authorization": f"Bearer {credential}"},
+        )
+        assert login.status_code == status
+        assert ("Set-Cookie" in login.headers) == (status == 200)
+    clock += reviewer_sessions.SESSION_TTL_SECONDS
+    assert client.get("/api/v1/me").status_code == 401
+    assert client.get("/api/v1/suppliers").status_code == 401
