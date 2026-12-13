@@ -1,7 +1,7 @@
 # API Reference (`/api/v1`)
 
 ## `GET /api/v1/orders`
-Search, filter, sort, and paginate orders in MySQL. Accessible to `planner` and `support`.
+Search, filter, sort, and paginate orders. Accessible to Planner, Supervisor, Support, and anonymous users only when public-demo reads are enabled.
 
 ### Query Parameters (all optional, combined with AND)
 - `q`: Case-insensitive partial match on `order_number` or `customer_name` (`%` and `_` treated as literal text).
@@ -42,7 +42,7 @@ Search, filter, sort, and paginate orders in MySQL. Accessible to `planner` and 
 
 ## AI Endpoints (`/api/v1/ai`)
 
-All `POST` endpoints require `Idempotency-Key`.
+Proposal mutations and exception-summary requests require `Idempotency-Key`. In this section, ‘Planner’ access includes Supervisor.
 
 - **`POST /api/v1/ai/proposals`** (`planner` only) — Body: `{"note": "1-2000 chars"}`. Returns `201` with `AiProposalResponse` (parsed actions + dry-run `preview` + `entity_versions`). Rate-limited (`429` + `Retry-After`); `502` on invalid JSON; `503` on provider/breaker failure.
 - **`GET /api/v1/ai/proposals`** (`planner` only) — Paginated list (`page`, `page_size`).
@@ -50,10 +50,20 @@ All `POST` endpoints require `Idempotency-Key`.
 - **`POST /api/v1/ai/proposals/{id}/preview`** (`planner` only) — Body: `{"action_indices": [int]}`. Re-runs savepoint dry-run for the selected subset.
 - **`POST /api/v1/ai/proposals/{id}/confirm`** (`planner` only) — Applies selected actions atomically (`200`). Returns `409` if already decided, entity versions changed, or resulting plans differ from preview.
 - **`POST /api/v1/ai/proposals/{id}/reject`** (`planner` only) — Marks proposal `REJECTED` (`200`).
-- **`POST /api/v1/ai/orders/{order_id}/exception-summary`** (`planner` and `support`) — Advisory `{what_happened, current_plan, next_best_actions}` (`200`), or `422` if order has no open exceptions.
+- **`POST /api/v1/ai/orders/{order_id}/exception-summary`** (authenticated reviewers) — Advisory `{what_happened, current_plan, next_best_actions}` (`200`), or `422` if order has no open exceptions.
+- **`POST /api/v1/ai/orders/{order_id}/customer-message`**, **`POST /api/v1/ai/shortage-insights?sku_id={id}`** (authenticated reviewers) — Generate advisory drafts or shortage insights; neither alters orders or stock.
 - **`GET /api/v1/ai/interactions`** (`planner` only) — Paginated `ai_interactions` audit log.
 
 
 ## Additional Endpoints (Phase 9A / Phase 11)
 - `GET /api/v1/skus/{id}/timeline?location_ids=1,2` (planner/support, read-only): returns time-phased supply/demand events with running balance per location.
 - `POST /api/v1/receipts/bulk` (planner, `Idempotency-Key` required): all-or-nothing bulk receipt creation (max 100) with single SKU recompute.
+
+## Reviewer sessions
+- **`POST /api/v1/reviewer-session?role={role}`** exchanges the configured credential in the Bearer header for an HttpOnly cookie. A successful switch revokes the old cookie session. Failure does not revoke it.
+- **`GET /api/v1/me`** resolves the cookie session. Opted-in public demo visitors are identified as `guest` only on designated reads.
+- **`DELETE /api/v1/reviewer-session`** revokes the current cookie session. Session exchange and cookie-authenticated writes require an allowed origin.
+
+## Supervisor and forecasting
+- **`GET /api/v1/supervisor/dashboard`** accepts warehouse, SKU, severity, risk, priority, and date filters plus issue pagination. **`POST /api/v1/supervisor/reports`** generates an advisory report for the selected scope and requires an idempotency key. Both are Supervisor-only.
+- **`GET /api/v1/forecasting/demand`** takes `sku_id`, `location_id`, and `horizon_days` (7, 14, 30, 60, or 90). Planner and Supervisor receive an advisory projection or insufficient-data result. Synthetic and mixed demand provenance is returned explicitly; this endpoint does not change operational records.

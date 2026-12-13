@@ -44,7 +44,6 @@ def sign_in(
     user: Annotated[User, Depends(get_reviewer_user)],
     role: ReviewerRole | None = None,
 ) -> ReviewerResponse:
-    require_reviewer_origin(request)
     if role is not None and user.role.value != role:
         raise UnauthorizedError("Incorrect password for the selected role")
     sessions: ReviewerSessions = request.app.state.reviewer_sessions

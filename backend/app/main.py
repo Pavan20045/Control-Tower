@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import Settings, settings
 from app.core.errors import register_error_handlers
 from app.core.logging import RequestIdMiddleware
+from app.core.reviewer_attempts import ReviewerAttemptLimiter
 from app.core.reviewer_sessions import ReviewerSessions, reviewer_cookie_name
 from app.routers import (
     ai,
@@ -39,6 +40,7 @@ def create_app(config: Settings = settings) -> FastAPI:
         allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
     )
     app.state.reviewer_sessions = ReviewerSessions()
+    app.state.reviewer_attempts = ReviewerAttemptLimiter()
 
     @app.middleware("http")
     async def prevent_session_caching(

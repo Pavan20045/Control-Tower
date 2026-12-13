@@ -3,7 +3,7 @@ from itertools import permutations
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core import auth
+from app.core import auth, reviewer_attempts
 from app.core.config import Settings
 from app.main import create_app
 
@@ -82,3 +82,32 @@ def test_local_guest_is_opt_in_and_local_sessions_are_origin_checked(
     assert client.delete(SESSION).status_code == 403
     assert client.delete(SESSION, headers={"Origin": origin}).status_code == 204
     assert client.get(ME).json() == {"role": "guest"}
+
+
+def test_reviewer_exchange_limits_attempts_without_revoking_current_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 100.0
+    monkeypatch.setattr(reviewer_attempts, "monotonic", lambda: now)
+    client, origin = _client(monkeypatch, hosted=True)
+    headers = {"Origin": origin, "Authorization": f"Bearer {_credential('planner', True)}"}
+    assert client.post(SESSION, params={"role": "planner"}, headers=headers).status_code == 200
+
+    incorrect = {"Origin": origin, "Authorization": "Bearer invalid"}
+    for _ in range(reviewer_attempts.REVIEWER_ATTEMPTS_PER_MINUTE - 1):
+        assert (
+            client.post(SESSION, params={"role": "supervisor"}, headers=incorrect).status_code
+            == 401
+        )
+
+    headers["Authorization"] = f"Bearer {_credential('supervisor', True)}"
+    limited = client.post(SESSION, params={"role": "supervisor"}, headers=headers)
+    assert limited.status_code == 429
+    assert limited.headers["Retry-After"] == "60"
+    assert "Set-Cookie" not in limited.headers
+    assert client.get(ME).json() == {"role": "planner"}
+
+    now += 60.0
+    switched = client.post(SESSION, params={"role": "supervisor"}, headers=headers)
+    assert switched.status_code == 200
+    assert client.get(ME).json() == {"role": "supervisor"}

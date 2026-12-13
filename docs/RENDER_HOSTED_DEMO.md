@@ -28,7 +28,7 @@ Set both services to the reviewed deployment branch. Keep Auto-Deploy off pendin
 **Frontend environment**
 - `VITE_API_BASE_URL=https://deepfabric-api.onrender.com/api/v1` (include `/api/v1` exactly once). Frontend rebuild is required when it changes. Vite development defaults to `/api/v1` via the existing proxy.
 - `NODE_VERSION=22.x`. No passwords, reviewer credentials, or database URLs in any `VITE_` variable.
-- The role menu uses `GET /api/v1/me` and a server-issued, Secure, HttpOnly partitioned session cookie. Refresh restores the same role while the session is valid. Sign-out and a successful switch revoke the previous cookie session. Sessions expire after eight hours and are lost on backend restart; the in-memory session store requires one worker. Supervisor inherits Planner permissions but retains Supervisor identity in audit records.
+- The role menu uses `GET /api/v1/me` and a server-issued, Secure, HttpOnly partitioned session cookie. Refresh restores the same role while the session is valid. Sign-out and a successful switch revoke the previous cookie session. Sign-in attempts are rate-limited per client within the API worker. Sessions expire after eight hours and are lost on backend restart; the in-memory session store requires one worker. Supervisor inherits Planner permissions but retains Supervisor identity in audit records.
 
 ## Release and recovery checkpoints
 
