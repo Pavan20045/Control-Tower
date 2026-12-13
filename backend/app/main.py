@@ -11,6 +11,7 @@ from app.routers import (
     ai,
     auth,
     exceptions,
+    forecasting,
     health,
     locations,
     order_communications,
@@ -66,6 +67,7 @@ def create_app(config: Settings = settings) -> FastAPI:
         outbound.router,
         supervisor.router,
         exceptions.router,
+        forecasting.router,
         ai.router,
     ):
         app.include_router(router, prefix="/api/v1")

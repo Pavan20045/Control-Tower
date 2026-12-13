@@ -42,6 +42,10 @@ const ProcurementPage = lazy(() =>
   import("./pages/ProcurementPage").then((m) => ({ default: m.ProcurementPage })),
 );
 
+const ForecastingRoute = lazy(() =>
+  import("./features/forecasting/ForecastingRoute").then((m) => ({ default: m.ForecastingRoute })),
+);
+
 const SupervisorDashboardPage = lazy(() =>
   import("./features/supervisor/SupervisorDashboardPage").then((m) => ({
     default: m.SupervisorDashboardPage,
@@ -94,6 +98,7 @@ export function App() {
               <Route path="/supply" element={<SupplyPage />} />
               <Route path="/exceptions" element={<ExceptionsPage />} />
               <Route path="/ai" element={<AiReviewPage />} />
+              <Route path="/forecasting" element={<ForecastingRoute />} />
               <Route path="/skus" element={<SkusPage />} />
               <Route path="/skus/:id" element={<SkuDetailPage />} />
               <Route path="/locations" element={<LocationsPage />} />

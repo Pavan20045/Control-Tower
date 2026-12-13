@@ -2,12 +2,14 @@ import { readOrderReference } from "../features/orders/orderPaths";
 import { useEffect, useState, type ReactNode } from "react";
 import { useSelector } from "react-redux";
 import { NavLink, useLocation } from "react-router-dom";
-import { selectRole } from "../features/auth/authSlice";
+import { hasPlannerAccess, selectRole } from "../features/auth/authSlice";
 import type { ReviewerRole } from "../features/auth/reviewerRoles";
 import { ReviewerProfile } from "./ReviewerProfile";
 import styles from "./AppShell.module.css";
 
-const NAV_GROUPS = [
+type NavItem = { to: string; label: string; icon: string; plannerOnly?: boolean };
+
+const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "WORKSPACE",
     items: [
@@ -20,7 +22,10 @@ const NAV_GROUPS = [
   },
   {
     label: "INTELLIGENCE",
-    items: [{ to: "/ai", label: "AI Planning Studio", icon: "✦" }],
+    items: [
+      { to: "/ai", label: "AI Planning Studio", icon: "✦" },
+      { to: "/forecasting", label: "Forecasting", icon: "↗", plannerOnly: true },
+    ],
   },
   {
     label: "MASTER DATA",
@@ -45,17 +50,16 @@ export function AppShell({
   onSelectRole?: (role: ReviewerRole) => void;
 }) {
   const role = useSelector(selectRole);
-  const groups =
-    role === "supervisor"
-      ? NAV_GROUPS.map((group) => ({
-          ...group,
-          items: group.items.map((item) =>
-            item.to === "/dashboard"
-              ? { ...item, to: "/supervisor", label: "Supervisor Dashboard" }
-              : item,
-          ),
-        }))
-      : NAV_GROUPS;
+  const groups = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items
+      .filter((item) => !item.plannerOnly || hasPlannerAccess(role))
+      .map((item) =>
+        role === "supervisor" && item.to === "/dashboard"
+          ? { ...item, to: "/supervisor", label: "Supervisor Dashboard" }
+          : item,
+      ),
+  }));
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(
     () => localStorage.getItem("ct_sidebar_collapsed") === "true",
@@ -193,6 +197,7 @@ export function AppShell({
                   procurement: ["Workspace", "Procurement"],
                   exceptions: ["Workspace", "Exceptions"],
                   ai: ["Intelligence", "AI Planning Studio"],
+                  forecasting: ["Intelligence", "Forecasting"],
                   skus: ["Master Data", "SKUs"],
                   locations: ["Master Data", "Locations"],
                   audit: ["Governance", "Audit Logs"],

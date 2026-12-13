@@ -1,0 +1,159 @@
+.page,
+.results {
+  display: grid;
+  min-inline-size: 0;
+  gap: 1rem;
+}
+
+.heading {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.heading h1,
+.heading h2,
+.heading p,
+.insufficient {
+  margin: 0;
+}
+
+.heading p,
+.method p,
+.axisDates {
+  color: var(--text-secondary);
+}
+
+.field,
+.horizonField {
+  display: grid;
+  flex: 1 1 13rem;
+  gap: 0.25rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.horizonField {
+  flex: 0 1 9rem;
+}
+
+.actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.primary:not(:disabled) {
+  background: var(--accent-primary);
+  color: var(--bg-canvas);
+  font-weight: 700;
+}
+
+:global([data-theme="light"]) .primary:not(:disabled) {
+  color: #fff;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.metrics > div,
+.method {
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+.metrics dt {
+  color: var(--text-secondary);
+}
+
+.metrics dd {
+  margin: 0.25rem 0 0;
+  font-size: 1.3rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.method h3 {
+  margin-block-start: 0;
+}
+
+.method :last-child {
+  margin-block-end: 0;
+}
+
+.chart {
+  display: block;
+  width: 100%;
+  max-height: 25rem;
+}
+
+.chart text {
+  fill: var(--text-secondary);
+  font-size: 14px;
+}
+
+.gridLine {
+  stroke: var(--border-default);
+}
+
+.historyLine,
+.forecastLine {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.historyLine {
+  stroke: var(--text-secondary);
+}
+
+.historyDot {
+  fill: var(--text-secondary);
+}
+
+.forecastLine {
+  stroke: var(--accent-primary);
+  stroke-dasharray: 6 4;
+}
+
+.axisDates {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.875rem;
+  margin: 0 0 1rem;
+}
+
+.dataDetails summary {
+  cursor: pointer;
+  color: var(--text-primary);
+}
+
+.tableScroll {
+  max-block-size: 20rem;
+  overflow: auto;
+  margin-block-start: 0.5rem;
+}
+
+.tableScroll table {
+  inline-size: 100%;
+  border-collapse: collapse;
+}
+
+.tableScroll td,
+.tableScroll th {
+  text-align: start;
+  border-bottom: 1px solid var(--border-default);
+  padding: 0.35rem;
+}
+
+@media (max-width: 480px) {
+  .horizonField {
+    flex: 1 1 10rem;
+  }
+}

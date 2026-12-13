@@ -8,7 +8,7 @@ A standalone web application for promising ship dates accurately, monitoring ful
 
 **Optional hosted demo (synthetic data):** [Open the demo](https://deepfabric-control-tower.onrender.com) · [Backend health](https://deepfabric-control-tower-api.onrender.com/api/v1/health).
 
-The hosted demo opens without a code and every module stays visible. Open **Read-only demo** in the top bar and choose Supervisor, Planner, or Support when you need authenticated access. To switch roles, choose the new role in the same menu and enter its password; you do not need to sign out first. Only synthetic data belongs on the hosted demo. Support can view communication history and generate or copy drafts; saving a draft on the hosted demo requires Planner access. Sign-in stays active across page refreshes in a browser that accepts the secure session cookie. Sessions expire after eight hours, on sign-out, or if the backend restarts; simply sign in again when needed. Keep credentials out of links and public documents. If the free API is waking up, give it a moment to load. Do not confirm changes on the shared demo unless you intend to change its state.
+The hosted demo opens without a code for public read-only views. Open **Read-only demo** in the top bar and choose Supervisor, Planner, or Support when you need authenticated access. To switch roles, choose the new role in the same menu and enter its password; you do not need to sign out first. Only synthetic data belongs on the hosted demo. Support can view communication history and generate or copy drafts; saving a draft on the hosted demo requires Planner access. Sign-in stays active across page refreshes in a browser that accepts the secure session cookie. Sessions expire after eight hours, on sign-out, or if the backend restarts; simply sign in again when needed. Keep credentials out of links and public documents. If the free API is waking up, give it a moment to load. Do not confirm changes on the shared demo unless you intend to change its state.
 
 Supabase PostgreSQL is an additional hosting option, not a replacement for the assignment's MySQL path. The [hosted deployment runbook](docs/RENDER_HOSTED_DEMO.md) covers Render, TLS, separate database roles, and guarded sample import. The development seed resets local application tables; never run it against the hosted database. Free hosting may start slowly after inactivity, and a live free-tier AI provider may throttle requests. Local mock AI remains the deterministic reviewer fallback.
 
@@ -21,6 +21,7 @@ Supabase PostgreSQL is an additional hosting option, not a replacement for the a
 - **Orders & Promising**: Order & line CRUD, state machine (`DRAFT -> CONFIRMED -> FULFILLING -> PARTIALLY_SHIPPED -> SHIPPED`, plus `CANCELED`), partial/split shipments, and `GET /api/v1/skus/{id}/timeline`.
 - **Deterministic Allocation & ATP Engine**: Pure, I/O-free engine (`app/engine/`) computing `line_plans`, `allocations`, and time-phased ATP (`GET /api/v1/atp`).
 - **Exceptions Queue & Planner Actions**: Derived exception lifecycle (`LATE_PROMISE`, `BACKORDER`, `DELAYED_RECEIPT`, `CANCELED_RECEIPT`, `HIGH_PRIORITY_SHORTAGE`) + `expedite-receipt`, `reassign-location`, `override-promised-date`, `split-shipment`, and `GET /api/v1/audit-logs`.
+- **Demand Forecasting**: Planners and Supervisors can forecast daily confirmed order demand for a SKU and warehouse over 7, 14, 30, 60, or 90 days. Forecasts are advisory and use local calendar days.
 - **Search, Filters, Sorting, Pagination**: DB-side `GET /api/v1/orders` with `q`, `status`, `priority`, `exception_type`, `date_field`, `date_from`/`date_to`, `sort`, `page`/`page_size`.
 - **AI Capabilities**:
   - **Planner Note -> Structured Update**: The AI provider parses free-text notes into strict JSON, resolves entities against the application database, runs a rolled-back savepoint dry-run preview, and applies atomically on confirm with version & plan guards.
@@ -295,6 +296,14 @@ on an existing hosted database. Rolling back application code does not require
 dropping the private audit table or rewriting historical records.
 
 Permanent cross-module implementation requirements are in [AGENTS.md](AGENTS.md).
+
+## Demand forecasting
+
+In **Forecasting** (`/forecasting`), select a SKU, warehouse, and horizon, then choose **Generate Forecast**. **Refresh** recalculates the same selection using current data. Planner and Supervisor can open the page and call `GET /api/v1/forecasting/demand`; the backend enforces the same permissions as the sidebar and route.
+
+Demand is booked once from confirmed order lines, not inferred from shipments or derived allocation plans. A line's recorded warehouse preference takes precedence over an order's; demand with no explicit warehouse is not assigned to one. A partially fulfilled order's shipped units are part of its original demand, not an additional demand stream. Drafts and canceled unfulfilled quantities do not count. The historical chart covers complete warehouse-local days and does not infer records before the first eligible demand. Historical quantities and warehouse attribution use current order records, so later edits can revise the retrospective series.
+
+The backend compares statistical methods chronologically when the history supports a useful comparison. Reliability is based on historical forecast error, not an AI confidence score or a guarantee of future demand. When observations are too sparse or insufficient, the page explains the limitation instead of creating quantities or filling in fictitious history. Forecasts never update allocation, ATP, stock, receipts, or purchasing. No inventory forecast or replenishment recommendation is generated.
 
 ## Procurement Module — Stretch (beyond the brief)
 
