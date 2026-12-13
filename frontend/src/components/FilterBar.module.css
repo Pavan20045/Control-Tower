@@ -64,6 +64,12 @@
 }
 
 @media (max-width: 480px) {
+  .bar > div,
+  .bar > div > :is(input, select) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
   .compact > div,
   .compact > div:has(> input[type="date"]) {
     flex: 1 1 7.5rem;
