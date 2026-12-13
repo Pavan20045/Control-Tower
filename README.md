@@ -17,6 +17,7 @@ Supabase PostgreSQL is an additional hosting option, not a replacement for the a
 **Core (Implemented)**
 - **Catalog & Network**: SKUs and Locations CRUD with optimistic locking (`version`) and per-SKU lock rows (`sku_locks`).
 - **Supply Modeling**: On-hand inventory balances + append-only `inventory_transactions` ledger; inbound receipts (`PLANNED`, `IN_TRANSIT`, `RECEIVED`, `CANCELED`) with idempotent `receive` and bulk creation.
+- **Outbound Management**: Supply Management → Outbound shows on-hand dispatch readiness separately from shipment progress, plus filterable actual dispatch history in IST. Planners release and ship through the existing order workflows; signed-in Support reviewers can view history without changing orders.
 - **Orders & Promising**: Order & line CRUD, state machine (`DRAFT -> CONFIRMED -> FULFILLING -> PARTIALLY_SHIPPED -> SHIPPED`, plus `CANCELED`), partial/split shipments, and `GET /api/v1/skus/{id}/timeline`.
 - **Deterministic Allocation & ATP Engine**: Pure, I/O-free engine (`app/engine/`) computing `line_plans`, `allocations`, and time-phased ATP (`GET /api/v1/atp`).
 - **Exceptions Queue & Planner Actions**: Derived exception lifecycle (`LATE_PROMISE`, `BACKORDER`, `DELAYED_RECEIPT`, `CANCELED_RECEIPT`, `HIGH_PRIORITY_SHORTAGE`) + `expedite-receipt`, `reassign-location`, `override-promised-date`, `split-shipment`, and `GET /api/v1/audit-logs`.

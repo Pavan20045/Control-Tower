@@ -1,0 +1,86 @@
+.outbound {
+  display: grid;
+  gap: 1.5rem;
+  min-width: 0;
+}
+
+.outbound section {
+  display: grid;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.outbound h2,
+.hint,
+.products,
+.orderFocus {
+  margin: 0;
+}
+
+.hint {
+  color: var(--text-secondary);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  gap: 0.75rem;
+}
+
+.card {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+  background: var(--bg-surface);
+}
+
+.card span {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.card strong {
+  font-size: 1.55rem;
+}
+
+.products {
+  list-style: none;
+  padding: 0;
+  min-width: 11rem;
+}
+
+.actions,
+.statuses,
+.pager,
+.orderFocus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.statuses,
+.actions {
+  min-width: 9rem;
+}
+
+.actions a {
+  white-space: nowrap;
+}
+
+.pill {
+  padding: 0.15rem 0.48rem;
+  border: 1px solid var(--border-default);
+  border-radius: 0.5rem;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.pager {
+  justify-content: flex-end;
+  color: var(--text-secondary);
+}
