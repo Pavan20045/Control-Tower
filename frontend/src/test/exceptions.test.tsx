@@ -54,7 +54,7 @@ describe("ExceptionsPage", () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(
-      screen.getByText("Counts reflect only this page and the current filters."),
+      await screen.findByText("Counts reflect only this page and the current filters."),
     ).toBeInTheDocument();
     await user.click(screen.getByLabelText(/Type/i));
     await user.click(screen.getByRole("option", { name: "Backorder" }));
