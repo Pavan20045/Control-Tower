@@ -16,10 +16,11 @@ import { CreateReceiptDialog } from "./CreateReceiptDialog";
 import { EditReceiptDialog } from "./EditReceiptDialog";
 import { ReceiptFilters } from "./ReceiptFilters";
 import { ReceiptRowActions } from "./ReceiptRowActions";
+import { ReceiveReceiptDialog } from "./ReceiveReceiptDialog";
+import { receiptProgress } from "./receiptProgress";
 import {
   useCancelReceiptMutation,
   useGetReceiptsQuery,
-  useReceiveReceiptMutation,
   useShipInTransitMutation,
 } from "./supplyApi";
 
@@ -48,7 +49,6 @@ export function ReceiptsTab() {
   });
 
   const [shipInTransit, { isLoading: shipping }] = useShipInTransitMutation();
-  const [receiveReceipt, { isLoading: receiving }] = useReceiveReceiptMutation();
   const [cancelReceipt, { isLoading: canceling }] = useCancelReceiptMutation();
   const { getKey, renewKey } = useIdempotentKey();
 
@@ -101,13 +101,37 @@ export function ReceiptsTab() {
       header: "Location",
       render: (r) => locMap.get(r.location_id) ?? `#${r.location_id}`,
     },
-    { key: "qty", header: "Qty", align: "end", render: (r) => formatNumber(r.quantity) },
+    { key: "qty", header: "Expected Qty", align: "end", render: (r) => formatNumber(r.quantity) },
+    {
+      key: "received",
+      header: "Received Qty",
+      align: "end",
+      render: (r) => formatNumber(receiptProgress(r).received),
+    },
+    {
+      key: "remaining",
+      header: "Remaining Qty",
+      align: "end",
+      render: (r) => formatNumber(receiptProgress(r).remaining),
+    },
     {
       key: "eta",
       header: "Expected Arrival",
       render: (r) => formatDateTime(r.expected_arrival_time),
     },
-    { key: "status", header: "Status", render: (r) => <StatusText value={r.status} /> },
+    {
+      key: "status",
+      header: "Status",
+      render: (r) => (
+        <StatusText
+          value={
+            r.status === "IN_TRANSIT" && receiptProgress(r).received > 0
+              ? "PARTIALLY_RECEIVED"
+              : r.status
+          }
+        />
+      ),
+    },
     ...(isPlanner
       ? [
           {
@@ -187,38 +211,17 @@ export function ReceiptsTab() {
         />
       )}
 
-      <Dialog
-        open={confirmReceive !== null}
-        title="Confirm Receive"
-        onClose={() => setConfirmReceive(null)}
-      >
-        <p>
-          Receive {confirmReceive?.receipt_code} ({confirmReceive?.quantity} units)? This will
-          increase on-hand inventory.
-        </p>
-        <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end" }}>
-          <button type="button" onClick={() => setConfirmReceive(null)}>
-            Back
-          </button>
-          <button
-            type="button"
-            disabled={receiving}
-            onClick={() =>
-              confirmReceive &&
-              runAction(async () => {
-                await receiveReceipt({
-                  id: confirmReceive.id,
-                  version: confirmReceive.version,
-                  idempotencyKey: getKey(),
-                }).unwrap();
-                setConfirmReceive(null);
-              })
-            }
-          >
-            {receiving ? "Receiving..." : "Confirm Receive"}
-          </button>
-        </div>
-      </Dialog>
+      {confirmReceive && (
+        <ReceiveReceiptDialog
+          receipt={confirmReceive}
+          onClose={() => setConfirmReceive(null)}
+          onConflict={(message) => {
+            setActionError(message);
+            setConfirmReceive(null);
+            void refetch();
+          }}
+        />
+      )}
 
       <Dialog
         open={confirmCancel !== null}

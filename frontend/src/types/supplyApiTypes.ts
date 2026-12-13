@@ -15,6 +15,9 @@ export interface Receipt {
   sku_id: number;
   location_id: number;
   quantity: number;
+  received_qty?: number;
+  remaining_qty?: number;
+  purchase_order_id?: number | null;
   expected_arrival_time: string;
   original_expected_arrival_time: string;
   status: ReceiptStatus;

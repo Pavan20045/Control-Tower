@@ -3,29 +3,22 @@ import { useSelector } from "react-redux";
 import { Dialog } from "../components/Dialog";
 import { FormField } from "../components/FormField";
 import { Select } from "../components/Select";
-import { StatusText } from "../components/StatusText";
 import { ViewState } from "../components/ViewState";
 import { SignInNotice, useReviewerSignIn } from "../features/auth/ReviewerAccess";
 import { selectIsGuest, selectIsPlanner } from "../features/auth/authSlice";
 import { useGetLocationsQuery, useGetSkusQuery } from "../features/catalog/catalogApi";
 import {
-  useCreatePurchaseOrderMutation,
   useCreateSupplierMutation,
-  useGetNextPoNumberQuery,
   useGetPurchaseOrdersQuery,
   useGetSuppliersQuery,
   useTransitionPurchaseOrderMutation,
   type PurchaseOrder,
+  type PurchaseOrderDecision,
 } from "../features/procurement/procurementApi";
 import { parseApiError } from "../utils/errors";
-import {
-  dateOfInstant,
-  formatDateOnly,
-  fromDateTimeInput,
-  resolveTimeZone,
-  timeZoneLabel,
-  todayInTimeZone,
-} from "../utils/format";
+import { CreatePurchaseOrderDialog } from "../features/procurement/CreatePurchaseOrderDialog";
+import { PurchaseOrderDecisionDialog } from "../features/procurement/PurchaseOrderDecisionDialog";
+import { PurchaseOrdersTable } from "../features/procurement/PurchaseOrdersTable";
 
 export function ProcurementPage() {
   const isPlanner = useSelector(selectIsPlanner);
@@ -47,11 +40,7 @@ export function ProcurementPage() {
   );
   const { data: skus = [] } = useGetSkusQuery();
   const { data: locs = [] } = useGetLocationsQuery();
-  const zoneFor = (id: number | undefined) =>
-    resolveTimeZone(locs.find((l) => l.id === id)?.timezone);
-
   const [createSupplier, { isLoading: creatingSup }] = useCreateSupplierMutation();
-  const [createPo, { isLoading: creatingPo }] = useCreatePurchaseOrderMutation();
   const [transitionPo, { isLoading: transitionPending }] = useTransitionPurchaseOrderMutation();
   const transitionLock = useRef(false);
   const [transitionError, setTransitionError] = useState<string | null>(null);
@@ -62,44 +51,48 @@ export function ProcurementPage() {
   const [supEmail, setSupEmail] = useState("");
   const [supErr, setSupErr] = useState<string | null>(null);
 
-  const nextPoQuery = useGetNextPoNumberQuery(undefined, { skip: !poOpen });
-  const generatedPoNumber = nextPoQuery.data?.po_number ?? "PO-1001";
-  const [poSupplierId, setPoSupplierId] = useState("");
-  const [poSkuId, setPoSkuId] = useState("");
-  const [poLocId, setPoLocId] = useState("");
-  const [poQty, setPoQty] = useState("10");
-  const [poEta, setPoEta] = useState("");
-  const poTimeZone = zoneFor(Number(poLocId));
-  const [poErr, setPoErr] = useState<string | null>(null);
-  const [confirmTarget, setConfirmTarget] = useState<{
-    id: number;
-    poNumber: string;
-    version: number;
-    timeZone: string;
+  const [decision, setDecision] = useState<{
+    order: PurchaseOrder;
+    action: "confirm" | "cancel";
   } | null>(null);
-  const [confirmQty, setConfirmQty] = useState("10");
-  const [confirmEta, setConfirmEta] = useState("");
-  const [confirmReason, setConfirmReason] = useState("");
-  const [confirmErr, setConfirmErr] = useState<string | null>(null);
+  const [decisionError, setDecisionError] = useState<string | null>(null);
+
+  function openDecision(order: PurchaseOrder, action: "confirm" | "cancel") {
+    setTransitionError(null);
+    setDecisionError(null);
+    setDecision({ order, action });
+  }
 
   const suppliers = supQuery.data ?? [];
   const pos = poQuery.data ?? [];
 
-  async function transitionRow(po: PurchaseOrder, action: "approve" | "cancel") {
+  async function transitionRow(
+    po: PurchaseOrder,
+    action: "approve" | "order" | "confirm" | "cancel",
+    payload: PurchaseOrderDecision = {},
+    idempotencyKey: string = crypto.randomUUID(),
+  ) {
     if (transitionLock.current || actionsDisabled) return;
     transitionLock.current = true;
     setTransitionError(null);
+    setDecisionError(null);
     try {
       await transitionPo({
         id: po.id,
         action,
         version: po.version,
-        reason: action === "cancel" ? "Canceled by planner" : undefined,
-        idempotencyKey: crypto.randomUUID(),
+        ...payload,
+        idempotencyKey,
       }).unwrap();
+      setDecision(null);
     } catch (error) {
-      setTransitionError(`${po.po_number}: ${parseApiError(error).message}`);
-      // The API's transition invalidation refreshes the current order list on a conflict.
+      const parsed = parseApiError(error);
+      if (parsed.status === 409 || action === "approve" || action === "order") {
+        setTransitionError(`${po.po_number}: ${parsed.message}`);
+        setDecision(null);
+      } else {
+        setDecisionError(parsed.message);
+      }
     } finally {
       transitionLock.current = false;
     }
@@ -181,6 +174,8 @@ export function ProcurementPage() {
               { value: "APPROVED", label: "Approved" },
               { value: "ORDERED", label: "Ordered" },
               { value: "SUPPLIER_CONFIRMED", label: "Supplier Confirmed" },
+              { value: "IN_TRANSIT", label: "In Transit" },
+              { value: "PARTIALLY_RECEIVED", label: "Partially Received" },
               { value: "RECEIVED", label: "Received" },
               { value: "CANCELED", label: "Canceled" },
             ]}
@@ -264,88 +259,17 @@ export function ProcurementPage() {
             <ViewState state={{ status: "empty", title: "No purchase orders found." }} />
           )}
           {!poQuery.isError && pos.length > 0 && (
-            <table style={{ width: "100%", borderCollapse: "collapse" }}>
-              <thead>
-                <tr>
-                  <th style={{ textAlign: "left", padding: "0.5rem" }}>PO #</th>
-                  <th style={{ textAlign: "left", padding: "0.5rem" }}>Status</th>
-                  <th style={{ textAlign: "right", padding: "0.5rem" }}>Lines</th>
-                  <th style={{ textAlign: "left", padding: "0.5rem" }}>ETA</th>
-                  {isPlanner && <th style={{ textAlign: "right", padding: "0.5rem" }}>Actions</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {pos.map((p) => (
-                  <tr key={p.id} style={{ borderTop: "1px solid var(--border-default)" }}>
-                    <td style={{ padding: "0.5rem", fontWeight: 600 }}>{p.po_number}</td>
-                    <td style={{ padding: "0.5rem" }}>
-                      <StatusText value={p.status} />
-                    </td>
-                    <td style={{ textAlign: "right", padding: "0.5rem" }}>{p.lines.length}</td>
-                    <td style={{ padding: "0.5rem" }}>
-                      {p.lines[0]
-                        ? formatDateOnly(dateOfInstant(p.lines[0].expected_arrival_time))
-                        : "—"}
-                    </td>
-                    {isPlanner && (
-                      <td
-                        style={{
-                          textAlign: "right",
-                          padding: "0.5rem",
-                          display: "flex",
-                          gap: "0.35rem",
-                          justifyContent: "flex-end",
-                        }}
-                      >
-                        {p.status === "DRAFT" && (
-                          <button
-                            type="button"
-                            disabled={actionsDisabled}
-                            onClick={() => void transitionRow(p, "approve")}
-                          >
-                            Approve
-                          </button>
-                        )}
-                        {(p.status === "APPROVED" || p.status === "ORDERED") && (
-                          <button
-                            type="button"
-                            disabled={actionsDisabled}
-                            onClick={() => {
-                              setTransitionError(null);
-                              const timeZone = zoneFor(p.lines[0]?.location_id);
-                              setConfirmTarget({
-                                id: p.id,
-                                poNumber: p.po_number,
-                                version: p.version,
-                                timeZone,
-                              });
-                              setConfirmQty(String(p.lines[0]?.ordered_qty ?? 10));
-                              setConfirmEta(
-                                dateOfInstant(p.lines[0]?.expected_arrival_time, timeZone) ||
-                                  todayInTimeZone(timeZone),
-                              );
-                              setConfirmReason("");
-                              setConfirmErr(null);
-                            }}
-                          >
-                            Confirm Supplier
-                          </button>
-                        )}
-                        {p.status !== "RECEIVED" && p.status !== "CANCELED" && (
-                          <button
-                            type="button"
-                            disabled={actionsDisabled}
-                            onClick={() => void transitionRow(p, "cancel")}
-                          >
-                            Cancel
-                          </button>
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <PurchaseOrdersTable
+              rows={pos}
+              skus={skus}
+              locations={locs}
+              canManage={isPlanner}
+              disabled={actionsDisabled}
+              onAction={(order, action) => {
+                if (action === "confirm" || action === "cancel") openDecision(order, action);
+                else void transitionRow(order, action);
+              }}
+            />
           )}
         </div>
       )}
@@ -398,210 +322,22 @@ export function ProcurementPage() {
         </form>
       </Dialog>
 
-      <Dialog open={poOpen} onClose={() => setPoOpen(false)} title="Create Purchase Order">
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setPoErr(null);
-            const qty = Number(poQty.trim());
-            if (!poQty.trim() || !Number.isInteger(qty) || qty < 1) {
-              setPoErr("Quantity must be a positive whole number.");
-              return;
-            }
-            try {
-              await createPo({
-                supplier_id: Number(poSupplierId),
-                lines: [
-                  {
-                    sku_id: Number(poSkuId),
-                    location_id: Number(poLocId),
-                    ordered_qty: qty,
-                    expected_arrival_time: fromDateTimeInput(
-                      (poEta || todayInTimeZone(poTimeZone)) + "T12:00",
-                      poTimeZone,
-                    ),
-                  },
-                ],
-                idempotencyKey: crypto.randomUUID(),
-              }).unwrap();
-              setPoOpen(false);
-            } catch (err) {
-              setPoErr(parseApiError(err).message);
-            }
-          }}
-          style={{ display: "grid", gap: "0.75rem" }}
-        >
-          <FormField label="PO Number" id="po-num">
-            <input id="po-num" value={generatedPoNumber} readOnly aria-readonly="true" />
-          </FormField>
-          <FormField label="Supplier" id="po-sup">
-            {suppliers.length === 0 ? (
-              <p style={{ color: "var(--text-muted)", fontSize: "0.875rem", margin: 0 }}>
-                No suppliers available. Create a supplier in the Suppliers tab first.
-              </p>
-            ) : (
-              <Select
-                id="po-sup"
-                value={poSupplierId}
-                onChange={setPoSupplierId}
-                options={[
-                  { value: "", label: "Select supplier" },
-                  ...suppliers.map((s) => ({
-                    value: String(s.id),
-                    label: `${s.name} (${s.code})`,
-                  })),
-                ]}
-              />
-            )}
-          </FormField>
-          <FormField label="SKU" id="po-sku">
-            <Select
-              id="po-sku"
-              value={poSkuId}
-              onChange={setPoSkuId}
-              options={[
-                { value: "", label: "Select SKU" },
-                ...skus.map((s) => ({ value: String(s.id), label: `${s.name} (${s.sku_code})` })),
-              ]}
-            />
-          </FormField>
-          <FormField label="Warehouse" id="po-loc">
-            <Select
-              id="po-loc"
-              value={poLocId}
-              onChange={setPoLocId}
-              options={[
-                { value: "", label: "Select warehouse" },
-                ...locs.map((l) => ({ value: String(l.id), label: `${l.name} (${l.code})` })),
-              ]}
-            />
-          </FormField>
-          <FormField label="Quantity" id="po-qty">
-            <input
-              id="po-qty"
-              type="text"
-              inputMode="numeric"
-              value={poQty}
-              onChange={(e) => setPoQty(e.target.value)}
-            />
-          </FormField>
-          <FormField
-            label={"Expected Arrival (12:00 " + timeZoneLabel(poTimeZone) + ")"}
-            id="po-eta"
-          >
-            <input
-              id="po-eta"
-              type="date"
-              value={poEta || todayInTimeZone(poTimeZone)}
-              onChange={(e) => setPoEta(e.target.value)}
-            />
-          </FormField>
-          {poErr && <p role="alert">{poErr}</p>}
-          <button type="submit" disabled={creatingPo}>
-            {creatingPo ? "Creating..." : "Create Purchase Order"}
-          </button>
-        </form>
-      </Dialog>
-      <Dialog
-        open={confirmTarget !== null}
-        title={`Confirm Supplier — ${confirmTarget?.poNumber ?? ""}`}
-        onClose={() => {
-          if (!transitionLock.current) setConfirmTarget(null);
-        }}
-      >
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!confirmTarget || transitionLock.current || actionsDisabled) return;
-            const qty = Number(confirmQty.trim());
-            if (!confirmQty.trim() || !Number.isInteger(qty) || qty < 1) {
-              setConfirmErr("Confirmed quantity must be a positive whole number.");
-              return;
-            }
-            if (!confirmReason.trim()) {
-              setConfirmErr("Confirmation reason is required.");
-              return;
-            }
-            setConfirmErr(null);
-            setTransitionError(null);
-            transitionLock.current = true;
-            try {
-              await transitionPo({
-                id: confirmTarget.id,
-                action: "confirm",
-                version: confirmTarget.version,
-                reason: confirmReason.trim(),
-                confirmed_qty: qty,
-                expected_arrival_time: fromDateTimeInput(
-                  confirmEta + "T12:00",
-                  confirmTarget.timeZone,
-                ),
-                idempotencyKey: crypto.randomUUID(),
-              }).unwrap();
-              setConfirmTarget(null);
-            } catch (err) {
-              const parsed = parseApiError(err);
-              if (parsed.status === 409) {
-                setTransitionError(`${confirmTarget.poNumber}: ${parsed.message}`);
-                setConfirmTarget(null);
-              } else {
-                setConfirmErr(err instanceof Error ? err.message : parsed.message);
-              }
-            } finally {
-              transitionLock.current = false;
-            }
-          }}
-          style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}
-        >
-          <label>
-            Confirmed Quantity
-            <input
-              type="text"
-              inputMode="numeric"
-              value={confirmQty}
-              onChange={(e) => setConfirmQty(e.target.value)}
-              required
-            />
-          </label>
-          <label>
-            {"Expected Arrival Date (12:00 " +
-              timeZoneLabel(confirmTarget?.timeZone ?? poTimeZone) +
-              ")"}
-            <input
-              type="date"
-              value={confirmEta}
-              onChange={(e) => setConfirmEta(e.target.value)}
-              required
-            />
-          </label>
-          <label>
-            Confirmation Reason
-            <input
-              value={confirmReason}
-              onChange={(e) => setConfirmReason(e.target.value)}
-              placeholder="e.g., Supplier confirmed 25 units for Dec 20"
-              required
-            />
-          </label>
-          {confirmErr && (
-            <p role="alert" style={{ color: "var(--color-danger)" }}>
-              {confirmErr}
-            </p>
-          )}
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
-            <button
-              type="button"
-              disabled={transitionPending}
-              onClick={() => setConfirmTarget(null)}
-            >
-              Cancel
-            </button>
-            <button type="submit" disabled={actionsDisabled}>
-              {transitionPending ? "Confirming..." : "Confirm & Generate Receipt"}
-            </button>
-          </div>
-        </form>
-      </Dialog>
+      {poOpen && (
+        <CreatePurchaseOrderDialog skus={skus} locations={locs} onClose={() => setPoOpen(false)} />
+      )}
+      {decision && (
+        <PurchaseOrderDecisionDialog
+          key={`${decision.action}-${decision.order.id}`}
+          order={decision.order}
+          action={decision.action}
+          error={decisionError}
+          pending={actionsDisabled}
+          skus={skus}
+          locations={locs}
+          onClose={() => setDecision(null)}
+          onSubmit={(payload, key) => transitionRow(decision.order, decision.action, payload, key)}
+        />
+      )}
     </section>
   );
 }

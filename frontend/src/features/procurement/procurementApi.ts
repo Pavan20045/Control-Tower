@@ -35,6 +35,8 @@ export interface PurchaseOrderLine {
   location_id: number;
   ordered_qty: number;
   received_qty: number;
+  confirmed_qty?: number | null;
+  remaining_qty?: number;
   expected_arrival_time: string;
   receipt_id: number | null;
 }
@@ -45,10 +47,16 @@ export interface PurchaseOrder {
   supplier_id: number;
   status: PurchaseOrderStatus;
   notes: string | null;
+  cancellation_reason?: string | null;
   version: number;
   lines: PurchaseOrderLine[];
   created_at: string;
   updated_at: string;
+}
+
+export interface PurchaseOrderDecision {
+  reason?: string;
+  lines?: { line_id: number; confirmed_qty: number; expected_arrival_time: string }[];
 }
 
 export const procurementApi = baseApi.injectEndpoints({
@@ -116,13 +124,14 @@ export const procurementApi = baseApi.injectEndpoints({
         confirmed_qty?: number;
         expected_arrival_time?: string;
         idempotencyKey: string;
-      }
+      } & PurchaseOrderDecision
     >({
       query: ({
         id,
         action,
         version,
         reason,
+        lines,
         confirmed_qty,
         expected_arrival_time,
         idempotencyKey,
@@ -130,7 +139,7 @@ export const procurementApi = baseApi.injectEndpoints({
         url: `/purchase-orders/${id}/${action}`,
         method: "POST",
         headers: { "Idempotency-Key": idempotencyKey },
-        body: { version, reason, confirmed_qty, expected_arrival_time },
+        body: { version, reason, lines, confirmed_qty, expected_arrival_time },
       }),
       invalidatesTags: (_result, _error, { action }) =>
         action === "confirm" || action === "cancel" ? receiptPlanningTags : ["receipts", "audit"],
