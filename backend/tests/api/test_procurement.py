@@ -217,11 +217,11 @@ def test_stale_po_transition_preserves_stock_and_linked_receipts(client: TestCli
     assert sum(row["on_hand_qty"] for row in inventory) == 5
     stale = _transition(client, po_id, "cancel", 2, "proc-stale-cancel")
     assert stale.status_code == 409
-    assert stale.json()["error"]["details"] == {"current_version": 3}
+    assert stale.json()["error"]["details"] == {"current_version": 4}
     assert client.get("/api/v1/receipts", headers=headers).json() == receipts_after_receive
     assert client.get("/api/v1/inventory", headers=headers).json() == inventory
 
-    assert _transition(client, po_id, "cancel", 3, "proc-cancel").status_code == 200
+    assert _transition(client, po_id, "cancel", 4, "proc-cancel").status_code == 200
     statuses = [r["status"] for r in client.get("/api/v1/receipts", headers=headers).json()]
     assert sorted(statuses) == ["CANCELED", "RECEIVED"]
     assert client.get("/api/v1/inventory", headers=headers).json() == inventory

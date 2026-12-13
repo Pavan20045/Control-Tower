@@ -27,3 +27,10 @@ GRANT INSERT ON deepfabric.supervisor_report_audit TO deepfabric_runtime;
 GRANT SELECT (id, created_at) ON deepfabric.supervisor_report_audit TO deepfabric_runtime;
 -- Reserving an idempotency key before calling the provider finalizes only its response.
 GRANT UPDATE (response_body) ON deepfabric.idempotency_keys TO deepfabric_runtime;
+
+-- Browser-facing roles have no policy for this table; only the API runtime
+-- can read, issue and revoke hashed reviewer sessions.
+GRANT SELECT, INSERT, DELETE ON deepfabric.reviewer_sessions TO deepfabric_runtime;
+DROP POLICY IF EXISTS reviewer_sessions_runtime ON deepfabric.reviewer_sessions;
+CREATE POLICY reviewer_sessions_runtime ON deepfabric.reviewer_sessions
+  FOR ALL TO deepfabric_runtime USING (true) WITH CHECK (true);

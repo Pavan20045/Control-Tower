@@ -11,6 +11,7 @@ from app.models.procurement import (
     Supplier,
     SupplierSku,
 )
+from app.models.reviewer_session import ReviewerSession
 from app.models.supervisor_report_audit import SupervisorReportAudit
 from app.models.supply import InventoryBalance, InventoryTransaction, Receipt, ReceiptEvent
 
@@ -32,6 +33,7 @@ __all__ = [
     "PurchaseOrderStatus",
     "Receipt",
     "ReceiptEvent",
+    "ReviewerSession",
     "Shipment",
     "Sku",
     "SkuLock",

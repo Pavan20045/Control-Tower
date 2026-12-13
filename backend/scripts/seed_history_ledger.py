@@ -62,6 +62,7 @@ class ArchiveLedger:
             sku_id=pair[0],
             location_id=pair[1],
             quantity=quantity,
+            received_qty=quantity,
             expected_arrival_time=arrived,
             original_expected_arrival_time=arrived,
             status=ReceiptStatus.RECEIVED,

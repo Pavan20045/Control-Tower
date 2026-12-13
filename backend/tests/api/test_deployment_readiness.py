@@ -1,6 +1,9 @@
+from datetime import datetime, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from app.core import auth, reviewer_sessions
@@ -130,11 +133,17 @@ def test_pool_defaults_and_hosted_overrides(monkeypatch: pytest.MonkeyPatch) -> 
 
 @pytest.mark.parametrize(("token", "role"), [(PLANNER, "planner"), (SUPPORT, "support")])
 def test_reviewer_session_refresh_and_logout(
-    monkeypatch: pytest.MonkeyPatch, token: str, role: str
+    monkeypatch: pytest.MonkeyPatch,
+    token: str,
+    role: str,
+    reviewer_session_factory: sessionmaker[Session],
 ) -> None:
     config = hosted(public_demo_read_only=True)
     monkeypatch.setattr(auth, "settings", config)
-    client = TestClient(create_app(config), base_url="https://api.example")
+    client = TestClient(
+        create_app(config, reviewer_session_factory=reviewer_session_factory),
+        base_url="https://api.example",
+    )
     assert client.get("/api/v1/me").json() == {"role": "guest"}
     headers = {"Authorization": f"Bearer {token}", "Origin": ORIGIN}
     login = client.post("/api/v1/reviewer-session", headers=headers)
@@ -170,12 +179,16 @@ def test_reviewer_session_refresh_and_logout(
 
 def test_reviewer_sessions_fail_closed_on_bad_credential_origin_and_expiry(
     monkeypatch: pytest.MonkeyPatch,
+    reviewer_session_factory: sessionmaker[Session],
 ) -> None:
     config = hosted(public_demo_read_only=True)
     monkeypatch.setattr(auth, "settings", config)
-    client = TestClient(create_app(config), base_url="https://api.example")
-    clock = 100.0
-    monkeypatch.setattr(reviewer_sessions, "monotonic", lambda: clock)
+    client = TestClient(
+        create_app(config, reviewer_session_factory=reviewer_session_factory),
+        base_url="https://api.example",
+    )
+    clock = datetime(2026, 12, 13, 9, 0)
+    monkeypatch.setattr(reviewer_sessions, "now_utc", lambda: clock)
     for origin, credential, status in (
         (ORIGIN, "planner-token", 401),
         (ORIGIN + ".invalid", PLANNER, 403),
@@ -187,14 +200,16 @@ def test_reviewer_sessions_fail_closed_on_bad_credential_origin_and_expiry(
         )
         assert login.status_code == status
         assert ("Set-Cookie" in login.headers) == (status == 200)
-    clock += reviewer_sessions.SESSION_TTL_SECONDS
+    clock += timedelta(seconds=reviewer_sessions.SESSION_TTL_SECONDS)
     assert client.get("/api/v1/me").status_code == 401
     assert client.get("/api/v1/suppliers").status_code == 401
 
 
 @pytest.mark.parametrize("role", ["planner", "supervisor"])
 def test_opted_in_demo_short_password_is_only_for_browser_sessions(
-    monkeypatch: pytest.MonkeyPatch, role: str
+    monkeypatch: pytest.MonkeyPatch,
+    role: str,
+    reviewer_session_factory: sessionmaker[Session],
 ) -> None:
     password = "demo-test-" + role[:1]
     config = hosted(
@@ -203,7 +218,10 @@ def test_opted_in_demo_short_password_is_only_for_browser_sessions(
         **{f"demo_{role}_token": password},
     )
     monkeypatch.setattr(auth, "settings", config)
-    client = TestClient(create_app(config), base_url="https://api.example")
+    client = TestClient(
+        create_app(config, reviewer_session_factory=reviewer_session_factory),
+        base_url="https://api.example",
+    )
     headers = {"Origin": ORIGIN, "Authorization": f"Bearer {password}"}
     assert client.get("/api/v1/me", headers=headers).status_code == 401
     other = "supervisor" if role == "planner" else "planner"

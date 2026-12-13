@@ -1,11 +1,15 @@
 import enum
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.clock import now_utc
 from app.core.database import Base
+
+if TYPE_CHECKING:
+    from app.models.supply import Receipt
 
 
 class PurchaseOrderStatus(str, enum.Enum):
@@ -62,6 +66,7 @@ class PurchaseOrder(Base):
         Enum(PurchaseOrderStatus), nullable=False, default=PurchaseOrderStatus.DRAFT, index=True
     )
     notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    cancellation_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), default=now_utc)
     updated_at: Mapped[datetime] = mapped_column(
@@ -83,6 +88,7 @@ class PurchaseOrderLine(Base):
     sku_id: Mapped[int] = mapped_column(ForeignKey("skus.id"), nullable=False, index=True)
     location_id: Mapped[int] = mapped_column(ForeignKey("locations.id"), nullable=False, index=True)
     ordered_qty: Mapped[int] = mapped_column(Integer, nullable=False)
+    confirmed_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)
     received_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     expected_arrival_time: Mapped[datetime] = mapped_column(
         DateTime(timezone=False), nullable=False
@@ -92,3 +98,14 @@ class PurchaseOrderLine(Base):
     )
 
     purchase_order: Mapped[PurchaseOrder] = relationship(back_populates="lines")
+    receipt: Mapped["Receipt | None"] = relationship("Receipt", viewonly=True)
+
+    @property
+    def effective_expected_arrival_time(self) -> datetime:
+        return self.receipt.expected_arrival_time if self.receipt else self.expected_arrival_time
+
+    @property
+    def remaining_qty(self) -> int:
+        if self.purchase_order.status == PurchaseOrderStatus.CANCELED:
+            return 0
+        return max(0, (self.confirmed_qty or self.ordered_qty) - self.received_qty)

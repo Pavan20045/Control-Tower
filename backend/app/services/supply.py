@@ -3,20 +3,31 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import User
 from app.core.clock import now_utc
-from app.core.errors import ConflictError, NotFoundError
+from app.core.errors import ConflictError, NotFoundError, UnprocessableError
 from app.models.orders import Allocation, LinePlan
-from app.models.supply import InventoryTxType, Receipt, ReceiptStatus
+from app.models.procurement import PurchaseOrderStatus
+from app.models.supply import Receipt, ReceiptStatus
 from app.repositories.catalog import LocationRepository, SkuRepository
 from app.repositories.supply import InventoryRepository, ReceiptRepository, lock_skus
 from app.schemas.supply import (
     ReceiptBulkCreate,
     ReceiptCreate,
+    ReceiptReceiveRequest,
     ReceiptTransitionRequest,
     ReceiptUpdate,
 )
 from app.services.audit import record_audit
 from app.services.exceptions import flag_canceled_receipt_exceptions
 from app.services.planning import recompute_skus
+from app.services.procurement_receiving import (
+    assert_po_receipts_consistent,
+    lock_receipt_scope,
+    record_po_receiving,
+    update_po_eta,
+    update_po_transit,
+)
+from app.services.receipt_stock import check_receipt_version as _check_version
+from app.services.receipt_stock import receive_stock
 
 
 class SupplyService:
@@ -107,31 +118,28 @@ class SupplyService:
 
     def update_receipt(self, receipt_id: int, data: ReceiptUpdate, user: User) -> Receipt:
         """Edit expected_arrival_time or quantity on a PLANNED/IN_TRANSIT receipt."""
-        receipt = self.get_receipt(receipt_id)
-        lock_skus(self.db, [receipt.sku_id])
-        # Locking read after sku_locks sees latest committed state.
-        receipt = (
-            self.db.scalar(
-                select(Receipt)
-                .where(Receipt.id == receipt_id)
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-            or receipt
-        )
+        locked = lock_receipt_scope(self.db, receipt_id)
+        receipt = locked.receipt
         if receipt.status in (ReceiptStatus.RECEIVED, ReceiptStatus.CANCELED):
             raise ConflictError(f"Cannot edit receipt in {receipt.status.value} status")
-        if receipt.version != data.version:
-            raise ConflictError(
-                "Receipt version mismatch — review the latest version",
-                details={"current_version": receipt.version},
-            )
+        _check_version(receipt, data.version)
+        if data.quantity is not None and data.quantity != receipt.quantity:
+            if locked.po is not None:
+                raise ConflictError("Manage confirmed quantities through the linked purchase order")
+            if receipt.received_qty >= data.quantity:
+                raise UnprocessableError("New quantity must exceed quantity already received")
         before = {
             "quantity": receipt.quantity,
             "expected_arrival_time": receipt.expected_arrival_time.isoformat(),
         }
-        if data.expected_arrival_time is not None:
+        if (
+            data.expected_arrival_time is not None
+            and data.expected_arrival_time != receipt.expected_arrival_time
+        ):
+            prior_eta = receipt.expected_arrival_time
             receipt.expected_arrival_time = data.expected_arrival_time
+            if locked.po is not None:
+                update_po_eta(self.db, locked.po, receipt, prior_eta, user, data.reason)
         if data.quantity is not None:
             receipt.quantity = data.quantity
         receipt.version += 1
@@ -155,25 +163,14 @@ class SupplyService:
         self, receipt_id: int, data: ReceiptTransitionRequest, user: User
     ) -> Receipt:
         """Transition a receipt from PLANNED to IN_TRANSIT."""
-        receipt = self.get_receipt(receipt_id)
-        lock_skus(self.db, [receipt.sku_id])
-        # Locking read after sku_locks sees latest committed state.
-        receipt = (
-            self.db.scalar(
-                select(Receipt)
-                .where(Receipt.id == receipt_id)
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-            or receipt
-        )
+        locked = lock_receipt_scope(self.db, receipt_id)
+        receipt = locked.receipt
         if receipt.status != ReceiptStatus.PLANNED:
             raise ConflictError(f"Cannot mark receipt IN_TRANSIT from {receipt.status.value}")
-        if receipt.version != data.version:
-            raise ConflictError(
-                "Receipt version mismatch — review the latest version",
-                details={"current_version": receipt.version},
-            )
+        _check_version(receipt, data.version)
+        if locked.po is not None:
+            assert_po_receipts_consistent(self.db, locked.po)
+            update_po_transit(self.db, locked.po, receipt, user)
         receipt.status = ReceiptStatus.IN_TRANSIT
         receipt.version += 1
         record_audit(
@@ -188,99 +185,87 @@ class SupplyService:
         )
         return receipt
 
-    def receive_receipt(
-        self, receipt_id: int, data: ReceiptTransitionRequest, user: User
-    ) -> Receipt:
-        """Idempotently receive a receipt and increase on-hand inventory."""
-        receipt = self.get_receipt(receipt_id)
-        lock_skus(self.db, [receipt.sku_id])
-        # Locking read after sku_locks sees latest committed state.
-        receipt = (
-            self.db.scalar(
-                select(Receipt)
-                .where(Receipt.id == receipt_id)
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-            or receipt
-        )
-
-        # Idempotent by design: already RECEIVED returns 200 before version/other checks.
-        if receipt.status == ReceiptStatus.RECEIVED:
-            return receipt
-
+    def receive_receipt(self, receipt_id: int, data: ReceiptReceiveRequest, user: User) -> Receipt:
+        """Post the physical increment, reconcile the PO, and replan atomically."""
+        locked = lock_receipt_scope(self.db, receipt_id)
+        receipt = locked.receipt
+        po = locked.po
         if receipt.status == ReceiptStatus.CANCELED:
             raise ConflictError("Cannot receive a CANCELED receipt")
-        if receipt.version != data.version:
-            raise ConflictError(
-                "Receipt version mismatch — review the latest version",
-                details={"current_version": receipt.version},
-            )
+        if receipt.status == ReceiptStatus.RECEIVED:
+            if data.quantity is None and po is None:
+                # Legacy unlinked receive-all calls were no-ops once complete.
+                return receipt
+            raise ConflictError("Receipt is already fully received")
+        _check_version(receipt, data.version)
+        if po is not None:
+            assert_po_receipts_consistent(self.db, po)
+            if po.status not in (
+                PurchaseOrderStatus.SUPPLIER_CONFIRMED,
+                PurchaseOrderStatus.IN_TRANSIT,
+                PurchaseOrderStatus.PARTIALLY_RECEIVED,
+            ):
+                raise ConflictError(f"Cannot receive for a {po.status.value} purchase order")
+        quantity = data.quantity if data.quantity is not None else receipt.remaining_qty
+        if not 0 < quantity <= receipt.remaining_qty:
+            raise UnprocessableError("Receiving quantity exceeds the outstanding receipt quantity")
+        self._apply_receipt(receipt, quantity, data.reason, user)
+        if po is not None:
+            record_po_receiving(self.db, po, receipt, user, data.reason)
+        recompute_skus(self.db, [receipt.sku_id])
+        return receipt
 
-        now = now_utc()
-        before_status = receipt.status.value
-        receipt.status = ReceiptStatus.RECEIVED
-        receipt.received_at = now
+    def _apply_receipt(
+        self, receipt: Receipt, quantity: int, reason: str | None, user: User
+    ) -> None:
+        before = {
+            "status": receipt.status.value,
+            "received_qty": receipt.received_qty,
+            "remaining_qty": receipt.remaining_qty,
+        }
+        receipt.received_qty += quantity
         receipt.version += 1
-
-        self.rec_repo.add_receive_event(receipt.id, receipt.quantity, user.username)
-
-        bal = self.inv_repo.get_balance(receipt.sku_id, receipt.location_id)
-        if bal is None:
-            bal = self.inv_repo.create_balance(
-                receipt.sku_id, receipt.location_id, receipt.quantity
-            )
+        if receipt.unreceived_qty == 0:
+            receipt.status = ReceiptStatus.RECEIVED
+            receipt.received_at = now_utc()
         else:
-            bal.on_hand_qty += receipt.quantity
-            bal.version += 1
-
-        self.inv_repo.add_transaction(
-            sku_id=receipt.sku_id,
-            location_id=receipt.location_id,
-            delta_qty=receipt.quantity,
-            balance_after=bal.on_hand_qty,
-            tx_type=InventoryTxType.RECEIPT,
-            reference_type="receipt",
-            reference_id=receipt.id,
-            reason=data.reason or f"Received {receipt.receipt_code}",
-            actor=user.username,
-        )
+            receipt.status = ReceiptStatus.IN_TRANSIT
+        self.rec_repo.add_receive_event(receipt, quantity, user.username)
+        balance = receive_stock(self.inv_repo, receipt, quantity, reason, user)
         record_audit(
             self.db,
             user=user,
             action="RECEIPT_RECEIVE",
             entity_type="receipt",
             entity_id=receipt.id,
-            before_json={"status": before_status},
-            after_json={"status": "RECEIVED", "on_hand_qty": bal.on_hand_qty},
-            reason=data.reason,
+            before_json=before,
+            reason=reason,
+            after_json={
+                "receipt_code": receipt.receipt_code,
+                "status": receipt.status.value,
+                "received_delta": quantity,
+                "received_qty": receipt.received_qty,
+                "remaining_qty": receipt.remaining_qty,
+                "on_hand_qty": balance,
+            },
         )
-        recompute_skus(self.db, [receipt.sku_id])
-        return receipt
 
     def cancel_receipt(
-        self, receipt_id: int, data: ReceiptTransitionRequest, user: User
+        self,
+        receipt_id: int,
+        data: ReceiptTransitionRequest,
+        user: User,
+        *,
+        purchase_order_id: int | None = None,
     ) -> Receipt:
-        """Cancel a PLANNED or IN_TRANSIT receipt."""
-        receipt = self.get_receipt(receipt_id)
-        lock_skus(self.db, [receipt.sku_id])
-        # Locking read after sku_locks sees latest committed state.
-        receipt = (
-            self.db.scalar(
-                select(Receipt)
-                .where(Receipt.id == receipt_id)
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-            or receipt
-        )
+        """Cancel an open remainder without reversing physical stock."""
+        locked = lock_receipt_scope(self.db, receipt_id)
+        receipt = locked.receipt
         if receipt.status in (ReceiptStatus.RECEIVED, ReceiptStatus.CANCELED):
             raise ConflictError(f"Cannot cancel receipt in {receipt.status.value} status")
-        if receipt.version != data.version:
-            raise ConflictError(
-                "Receipt version mismatch — review the latest version",
-                details={"current_version": receipt.version},
-            )
+        if locked.po is not None and purchase_order_id != locked.po.id:
+            raise ConflictError("Cancel this linked receipt from its purchase order")
+        _check_version(receipt, data.version)
         before_status = receipt.status.value
         # Collect lines relying on this receipt before recompute
         affected_rows = self.db.execute(
@@ -300,7 +285,12 @@ class SupplyService:
             entity_type="receipt",
             entity_id=receipt.id,
             before_json={"status": before_status},
-            after_json={"status": "CANCELED"},
+            after_json={
+                "status": "CANCELED",
+                "received_qty": receipt.received_qty,
+                "canceled_qty": receipt.unreceived_qty,
+                "remaining_qty": 0,
+            },
             reason=data.reason,
         )
         recompute_skus(self.db, [receipt.sku_id])

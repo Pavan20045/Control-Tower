@@ -1,10 +1,10 @@
-from datetime import date
+from datetime import date, datetime, timedelta
 from enum import Enum
-from typing import Any
 
 from sqlalchemy import Date, case, func, select
 from sqlalchemy.orm import Session
 
+from app.core.clock import business_midnight_utc
 from app.core.errors import UnprocessableError
 from app.models.exceptions import ExceptionType, OrderException
 from app.models.orders import LinePlan, Order, OrderLine, OrderStatus, Priority
@@ -26,6 +26,20 @@ class OrderSort(str, Enum):
 
 def _escape_like(q: str) -> str:
     return q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _creation_bounds(
+    start: date | None, end: date | None
+) -> tuple[datetime | None, datetime | None]:
+    try:
+        return (
+            business_midnight_utc(start) if start is not None else None,
+            business_midnight_utc(end + timedelta(days=1))
+            if end is not None and end < date.max
+            else None,
+        )
+    except (OverflowError, ValueError) as error:
+        raise UnprocessableError("Created date is outside the supported range") from error
 
 
 def search_orders(
@@ -113,17 +127,18 @@ def search_orders(
         base = base.where(exc_exists)
 
     if date_from is not None or date_to is not None:
-        col: Any
         if date_field == DateField.CREATED:
-            col = func.date(Order.created_at)
-        elif date_field == DateField.REQUESTED:
-            col = Order.requested_ship_date
+            from_utc, until_utc = _creation_bounds(date_from, date_to)
+            if from_utc is not None:
+                base = base.where(Order.created_at >= from_utc)
+            if until_utc is not None:
+                base = base.where(Order.created_at < until_utc)
         else:
-            col = promised_expr
-        if date_from is not None:
-            base = base.where(col >= date_from)
-        if date_to is not None:
-            base = base.where(col <= date_to)
+            col = Order.requested_ship_date if date_field == DateField.REQUESTED else promised_expr
+            if date_from is not None:
+                base = base.where(col >= date_from)
+            if date_to is not None:
+                base = base.where(col <= date_to)
 
     total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
 

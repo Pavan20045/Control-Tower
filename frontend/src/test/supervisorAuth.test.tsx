@@ -1,8 +1,11 @@
 import { act, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import { setVerifiedRole } from "../features/auth/authSlice";
-import { startReviewerSession, restoreReviewerSession } from "../features/auth/reviewerSession";
+import {
+  markReviewerSession,
+  startReviewerSession,
+  restoreReviewerSession,
+} from "../features/auth/reviewerSession";
 import { renderWithProviders } from "./testUtils";
 
 vi.mock("../features/supervisor/SupervisorDashboardPage", () => ({
@@ -14,7 +17,10 @@ vi.mock("../pages/OrdersListPage", () => ({
 
 describe("Supervisor role navigation and auth client", () => {
   beforeEach(() => vi.stubGlobal("localStorage", { getItem: vi.fn(() => null), setItem: vi.fn() }));
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    markReviewerSession(false);
+    vi.unstubAllGlobals();
+  });
 
   it("restores a Supervisor using the existing server-verified cookie", async () => {
     const fetcher = vi.fn().mockImplementation(async () => Response.json({ role: "supervisor" }));
@@ -40,6 +46,10 @@ describe("Supervisor role navigation and auth client", () => {
   );
 
   it("offers sign-in on the protected route without a mandatory startup gate", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ role: "guest" })),
+    );
     renderWithProviders(<App />, { route: "/supervisor", role: "guest" });
     expect(await screen.findByText(/Sign in with a Supervisor credential/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /^Orders$/ })).toBeInTheDocument();
@@ -59,18 +69,25 @@ describe("Supervisor role navigation and auth client", () => {
     expect(screen.getByRole("link", { name: "AI Planning Studio" })).toBeInTheDocument();
   });
 
-  it("routes to Supervisor when the verified session arrives after the public landing", async () => {
-    const { store } = renderWithProviders(<App />, { route: "/", role: "guest" });
+  it("waits for backend verification before choosing the Supervisor landing", async () => {
+    let finishRestore!: (response: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            finishRestore = resolve;
+          }),
+      ),
+    );
+    renderWithProviders(<App />, { route: "/", role: "guest" });
+    expect(screen.getByRole("status")).toHaveTextContent("Checking your session");
+    expect(screen.queryByText("Public orders fixture")).not.toBeInTheDocument();
     await act(async () => {
-      await vi.dynamicImportSettled();
-    });
-    expect(await screen.findByText("Public orders fixture")).toBeInTheDocument();
-    await act(async () => {
-      store.dispatch(setVerifiedRole("supervisor"));
-    });
-    await act(async () => {
+      finishRestore(Response.json({ role: "supervisor" }));
       await vi.dynamicImportSettled();
     });
     expect(await screen.findByText("Private supervisor metrics fixture")).toBeInTheDocument();
+    expect(screen.queryByText("Public orders fixture")).not.toBeInTheDocument();
   });
 });

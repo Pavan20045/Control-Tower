@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from app.core.config import settings
 from app.core.errors import ForbiddenError, UnauthorizedError
+from app.core.reviewer_attempts import ReviewerAttemptLimiter
 from app.core.reviewer_sessions import ReviewerSessions, reviewer_cookie_name
 
 
@@ -49,8 +50,11 @@ def get_bearer_user(authorization: str | None = Header(default=None)) -> User:
     return _configured_reviewer(token)
 
 
-def get_reviewer_user(authorization: str | None = Header(default=None)) -> User:
+def get_reviewer_user(request: Request, authorization: str | None = Header(default=None)) -> User:
     """Exchange configured credentials only, not the legacy local API tokens."""
+    require_reviewer_origin(request)
+    limiter: ReviewerAttemptLimiter = request.app.state.reviewer_attempts
+    limiter.consume(request.client.host if request.client is not None else "unknown")
     return _configured_reviewer(_bearer_token(authorization), session_exchange=True)
 
 

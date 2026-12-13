@@ -140,7 +140,7 @@ def collect_inbound(
             if filters.matches_date(business_date(receipt.canceled_at or receipt.updated_at)):
                 metrics.canceled_receipts += 1
         elif receipt.status in EXPECTED and filters.matches_date(arrival):
-            metrics.inbound[unit_for(skus[receipt.sku_id])] += receipt.quantity
+            metrics.inbound[unit_for(skus[receipt.sku_id])] += receipt.remaining_qty
             original = business_date(receipt.original_expected_arrival_time, location.timezone)
             overdue = arrival < business_date(now, location.timezone)
             if arrival > original or overdue:

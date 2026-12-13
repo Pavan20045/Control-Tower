@@ -2,14 +2,18 @@ from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings, settings
+from app.core.database import SessionLocal
 from app.core.errors import register_error_handlers
 from app.core.logging import RequestIdMiddleware
+from app.core.reviewer_attempts import ReviewerAttemptLimiter
 from app.core.reviewer_sessions import ReviewerSessions, reviewer_cookie_name
 from app.routers import (
     ai,
     auth,
+    dashboard,
     exceptions,
     forecasting,
     health,
@@ -25,7 +29,23 @@ from app.routers import (
 )
 
 
-def create_app(config: Settings = settings) -> FastAPI:
+def _disable_reviewer_response_caching(app: FastAPI, cookie_name: str) -> None:
+    @app.middleware("http")
+    async def prevent_session_caching(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        response = await call_next(request)
+        if cookie_name in request.cookies or request.url.path in {
+            "/api/v1/me",
+            "/api/v1/reviewer-session",
+        }:
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+
+def create_app(
+    config: Settings = settings, *, reviewer_session_factory: sessionmaker[Session] = SessionLocal
+) -> FastAPI:
     config.validate_reviewer_credentials()
     app = FastAPI(
         title="Supply Chain Order Promising & Inventory Control Tower",
@@ -38,25 +58,16 @@ def create_app(config: Settings = settings) -> FastAPI:
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
     )
-    app.state.reviewer_sessions = ReviewerSessions()
+    app.state.reviewer_sessions = ReviewerSessions(reviewer_session_factory)
+    app.state.reviewer_attempts = ReviewerAttemptLimiter()
 
-    @app.middleware("http")
-    async def prevent_session_caching(
-        request: Request, call_next: Callable[[Request], Awaitable[Response]]
-    ) -> Response:
-        response = await call_next(request)
-        if reviewer_cookie_name(config.local_demo) in request.cookies or request.url.path in {
-            "/api/v1/me",
-            "/api/v1/reviewer-session",
-        }:
-            response.headers["Cache-Control"] = "no-store"
-        return response
-
+    _disable_reviewer_response_caching(app, reviewer_cookie_name(config.local_demo))
     app.add_middleware(RequestIdMiddleware)
     register_error_handlers(app)
     for router in (
         health.router,
         auth.router,
+        dashboard.router,
         skus.router,
         locations.router,
         supply.router,

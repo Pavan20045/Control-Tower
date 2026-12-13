@@ -158,7 +158,7 @@ function orderWithShipment(shipped: boolean): OrderDetail {
   };
 }
 
-function mockShipmentApi(initiallyShipped: boolean) {
+function mockShipmentApi(initiallyShipped: boolean, override?: Partial<OrderDetail>) {
   let shipped = initiallyShipped;
   const mutations: string[] = [];
   let orderNumberReads = 0;
@@ -174,9 +174,10 @@ function mockShipmentApi(initiallyShipped: boolean) {
       }
       if (url.pathname.endsWith("/orders/by-number")) {
         orderNumberReads += 1;
-        return Response.json(orderWithShipment(shipped));
+        return Response.json({ ...orderWithShipment(shipped), ...override });
       }
-      if (url.pathname.endsWith("/orders/20")) return Response.json(orderWithShipment(shipped));
+      if (url.pathname.endsWith("/orders/20"))
+        return Response.json({ ...orderWithShipment(shipped), ...override });
       if (url.pathname.endsWith("/skus")) {
         return Response.json([{ id: 7, sku_code: "SKU-1007", name: "Noise-Cancel Headset" }]);
       }
@@ -226,5 +227,26 @@ describe("Partial shipment reporting", () => {
     expect(await screen.findByRole("table", { name: "Completed shipments" })).toBeInTheDocument();
     expect(api.mutations).toEqual(["/api/v1/actions/split-shipment"]);
     expect(api.detailReads()).toBeGreaterThan(1);
+  });
+});
+
+describe("Order-line lifecycle controls", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["SHIPPED", "supervisor", false],
+    ["CANCELED", "planner", false],
+    ["PARTIALLY_SHIPPED", "supervisor", true],
+    ["FULFILLING", "support", false],
+  ] as const)("enforces status %s and role %s", async (status, role, canEdit) => {
+    const line = orderWithShipment(false).lines[0];
+    mockShipmentApi(false, { status, lines: [line, { ...line, id: 26 }] });
+    renderDetail("/orders/O-4003", role);
+    await screen.findByRole("table", { name: "Order Lines" });
+
+    for (const action of ["Add Line", "Edit Qty", "Remove"]) {
+      expect(screen.queryAllByRole("button", { name: action }).length > 0).toBe(canEdit);
+    }
+    expect(screen.getAllByRole("button", { name: "Timeline" })).toHaveLength(2);
   });
 });

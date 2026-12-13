@@ -8,6 +8,7 @@ import styles from "../orders/OrderForms.module.css";
 import { useUpdateReceiptMutation } from "./supplyApi";
 
 import { convertEta } from "./receiptDateInput";
+import { receiptProgress } from "./receiptProgress";
 
 export function EditReceiptDialog({
   receipt,
@@ -21,6 +22,7 @@ export function EditReceiptDialog({
   onConflict: () => void;
 }) {
   const [updateReceipt, { isLoading }] = useUpdateReceiptMutation();
+  const quantityLocked = receipt.purchase_order_id != null || receiptProgress(receipt).received > 0;
   const [qty, setQty] = useState(String(receipt.quantity));
   const originalWallTime = toDateTimeInput(receipt.expected_arrival_time, timeZone);
   const [eta, setEta] = useState(originalWallTime);
@@ -30,7 +32,7 @@ export function EditReceiptDialog({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrMsg(null);
-    if (Number(qty) <= 0 || !eta || !reason.trim()) {
+    if ((!quantityLocked && Number(qty) <= 0) || !eta || !reason.trim()) {
       setErrMsg("Quantity > 0, arrival time, and reason are required.");
       return;
     }
@@ -43,7 +45,7 @@ export function EditReceiptDialog({
       await updateReceipt({
         id: receipt.id,
         body: {
-          quantity: Number(qty),
+          quantity: quantityLocked ? undefined : Number(qty),
           expected_arrival_time: toUtc,
           reason: reason.trim(),
           version: receipt.version,
@@ -71,9 +73,13 @@ export function EditReceiptDialog({
             type="number"
             min={1}
             value={qty}
+            readOnly={quantityLocked}
             onChange={(e) => setQty(e.target.value)}
           />
         </FormField>
+        {quantityLocked && (
+          <p>Quantity cannot be changed for a linked or partially received receipt.</p>
+        )}
         <FormField id="er-eta" label={"Expected Arrival (" + timeZoneLabel(timeZone) + ")"}>
           <input
             id="er-eta"

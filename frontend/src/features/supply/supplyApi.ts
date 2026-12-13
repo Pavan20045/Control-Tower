@@ -99,12 +99,12 @@ export const supplyApi = baseApi.injectEndpoints({
     }),
     receiveReceipt: builder.mutation<
       Receipt,
-      { id: number; version: number; idempotencyKey: string }
+      { id: number; version: number; quantity?: number; idempotencyKey: string }
     >({
-      query: ({ id, version, idempotencyKey }) => ({
+      query: ({ id, version, quantity, idempotencyKey }) => ({
         url: `/receipts/${id}/receive`,
         method: "POST",
-        body: { version },
+        body: { version, quantity },
         headers: { "Idempotency-Key": idempotencyKey },
       }),
       invalidatesTags: supplyPlanningTags,

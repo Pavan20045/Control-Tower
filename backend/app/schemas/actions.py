@@ -22,6 +22,12 @@ class ExceptionItemResponse(BaseModel):
     resolved_at: datetime | None
 
 
+class OpenExceptionCounts(BaseModel):
+    by_sku: dict[int, int]
+    by_location: dict[int, int]
+    backorder_sku_ids: list[int]
+
+
 class AuditLogResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

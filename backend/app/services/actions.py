@@ -291,7 +291,7 @@ class PlannerActionService:
                 )
             )
         )
-        incoming_qty = sum(r.quantity for r in recs)
+        incoming_qty = sum(r.remaining_qty for r in recs)
 
         from dataclasses import replace
 
@@ -323,7 +323,7 @@ class PlannerActionService:
                     "expected_arrival_date": business_date(
                         r.expected_arrival_time, loc.timezone
                     ).isoformat(),
-                    "quantity": r.quantity,
+                    "quantity": r.remaining_qty,
                 }
                 for r in recs
             ],

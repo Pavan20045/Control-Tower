@@ -72,6 +72,10 @@ class ReceiptTransitionRequest(BaseModel):
     reason: str | None = Field(default=None, min_length=1, max_length=500)
 
 
+class ReceiptReceiveRequest(ReceiptTransitionRequest):
+    quantity: int | None = Field(default=None, gt=0, strict=True)
+
+
 class ReceiptResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -80,6 +84,9 @@ class ReceiptResponse(BaseModel):
     sku_id: int
     location_id: int
     quantity: int
+    received_qty: int
+    remaining_qty: int
+    purchase_order_id: int | None
     expected_arrival_time: datetime
     original_expected_arrival_time: datetime
     status: ReceiptStatus

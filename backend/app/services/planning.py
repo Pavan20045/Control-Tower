@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlalchemy import delete, select
+from sqlalchemy import ColumnElement, and_, delete, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.clock import BUSINESS_TIMEZONE, business_date, now_utc
@@ -16,15 +16,18 @@ from app.engine.types import (
     ReceiptInput,
 )
 from app.models.catalog import Location
-from app.models.orders import Allocation, LinePlan, Order, OrderLine, OrderStatus
-from app.models.supply import InventoryBalance, Receipt
+from app.models.orders import (
+    ACTIVE_ORDER_STATUSES,
+    Allocation,
+    LinePlan,
+    Order,
+    OrderLine,
+    OrderStatus,
+)
+from app.models.supply import InventoryBalance, Receipt, ReceiptStatus
 from app.services.exceptions import refresh_exceptions
 
-_BINDING_STATUSES = (
-    OrderStatus.CONFIRMED,
-    OrderStatus.FULFILLING,
-    OrderStatus.PARTIALLY_SHIPPED,
-)
+_AVAILABLE_RECEIPT_STATUSES = (ReceiptStatus.PLANNED, ReceiptStatus.IN_TRANSIT)
 
 
 def _load_sku_inputs(
@@ -59,19 +62,31 @@ def _load_sku_inputs(
             receipt_code=r.receipt_code,
             sku_id=r.sku_id,
             location_id=r.location_id,
-            qty=r.quantity,
+            qty=r.remaining_qty,
             eta_date=business_date(
                 r.expected_arrival_time, zones.get(r.location_id, BUSINESS_TIMEZONE)
             ),
             status=r.status.value,
         )
-        for r in db.scalars(select(Receipt).where(Receipt.sku_id == sku_id))
+        for r in db.scalars(
+            select(Receipt).where(
+                Receipt.sku_id == sku_id,
+                Receipt.status.in_(_AVAILABLE_RECEIPT_STATUSES),
+                Receipt.quantity > Receipt.received_qty,
+            )
+        )
     ]
 
+    eligible_order: ColumnElement[bool] = Order.status.in_(ACTIVE_ORDER_STATUSES)
+    if include_draft_order_id is not None:
+        eligible_order = or_(
+            eligible_order,
+            and_(Order.id == include_draft_order_id, Order.status == OrderStatus.DRAFT),
+        )
     stmt = (
         select(OrderLine, Order)
         .join(Order, OrderLine.order_id == Order.id)
-        .where(OrderLine.sku_id == sku_id, OrderLine.canceled_at.is_(None))
+        .where(OrderLine.sku_id == sku_id, OrderLine.canceled_at.is_(None), eligible_order)
     )
     if for_update:
         stmt = stmt.with_for_update().execution_options(populate_existing=True)
@@ -79,8 +94,6 @@ def _load_sku_inputs(
     line_to_order: dict[int, int] = {}
     for ln, ord_obj in db.execute(stmt).all():
         is_draft = ord_obj.id == include_draft_order_id and ord_obj.status == OrderStatus.DRAFT
-        if ord_obj.status not in _BINDING_STATUSES and not is_draft:
-            continue
         pref = (
             ln.preferred_location_id
             if ln.preferred_location_id is not None

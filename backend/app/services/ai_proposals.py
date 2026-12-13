@@ -152,6 +152,14 @@ def create_proposal(db: Session, note: str, user: User) -> AiProposal:
     return proposal
 
 
+def _validate_action_indices(indices: list[int], action_count: int) -> None:
+    """Require every selected action to be distinct and present in this proposal."""
+    if len(indices) != len(set(indices)):
+        raise UnprocessableError("Each proposal action can only be selected once")
+    if any(index < 0 or index >= action_count for index in indices):
+        raise UnprocessableError("Selected action is not part of the proposal")
+
+
 def preview_proposal(
     db: Session, proposal_id: int, action_indices: list[int], user: User
 ) -> AiProposal:
@@ -162,6 +170,7 @@ def preview_proposal(
     if proposal.status != ProposalStatus.PENDING:
         raise ConflictError(f"Proposal is already {proposal.status.value}")
 
+    _validate_action_indices(action_indices, len(proposal.actions))
     actions = [dict(a) for a in proposal.actions]
     versions, preview = run_preview_savepoint(db, actions, action_indices, user)
     proposal.actions = actions
@@ -195,6 +204,7 @@ def confirm_proposal(
         raise NotFoundError(f"Proposal {proposal_id} not found")
     if proposal.status != ProposalStatus.PENDING:
         raise ConflictError(f"Proposal is already {proposal.status.value}")
+    _validate_action_indices(expected_indices, len(proposal.actions))
     if list(expected_indices) != list(proposal.selected_indices or []):
         raise ConflictError("Reviewed preview selection changed — generate a new preview")
     if expected_preview_hash != compute_preview_hash(proposal):

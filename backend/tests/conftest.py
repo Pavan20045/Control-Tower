@@ -9,12 +9,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from alembic import command
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.db_reset import reset_application_tables
 from app.main import app
+from app.models.reviewer_session import ReviewerSession
 
 load_dotenv()
 settings.ai_provider = "mock"
@@ -65,3 +67,16 @@ def client(db_session: Session) -> Generator[TestClient, None, None]:
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+
+@pytest.fixture()
+def reviewer_session_factory() -> Generator[sessionmaker[Session], None, None]:
+    """Use isolated auth storage for API tests which do not require business data."""
+    engine = create_engine(
+        "sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False}
+    )
+    ReviewerSession.metadata.tables["reviewer_sessions"].create(engine)
+    try:
+        yield sessionmaker(bind=engine, autoflush=False)
+    finally:
+        engine.dispose()

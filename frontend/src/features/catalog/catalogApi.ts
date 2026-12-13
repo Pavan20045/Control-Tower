@@ -16,7 +16,7 @@ export const catalogApi = baseApi.injectEndpoints({
       {
         sku_code: string;
         name: string;
-        uom?: string;
+        unit_of_measure?: string;
         lead_time_days: number;
         idempotencyKey: string;
       }

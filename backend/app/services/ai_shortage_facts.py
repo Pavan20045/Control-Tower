@@ -51,7 +51,7 @@ def _mitigations(db: Session, entry: dict[str, Any], min_date: date | None) -> l
         if min_date is not None and eta > min_date:
             recs.append(
                 f"Pull forward receipt {rec.receipt_code} "
-                f"({rec.quantity} units, ETA {eta.isoformat()}) "
+                f"({rec.remaining_qty} units, ETA {eta.isoformat()}) "
                 f"before {min_date.isoformat()}."
             )
     for bal in repo.balances_for(db, [sid]):

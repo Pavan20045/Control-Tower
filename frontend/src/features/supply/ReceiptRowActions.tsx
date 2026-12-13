@@ -1,3 +1,4 @@
+import { receiptProgress } from "./receiptProgress";
 import type { Receipt } from "../../types/api";
 
 type Props = {
@@ -17,6 +18,8 @@ export function ReceiptRowActions({
   onReceive,
   onCancel,
 }: Props) {
+  const { remaining } = receiptProgress(receipt);
+  const linked = receipt.purchase_order_id != null;
   const active = receipt.status === "PLANNED" || receipt.status === "IN_TRANSIT";
   return (
     <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
@@ -26,10 +29,10 @@ export function ReceiptRowActions({
       <button type="button" disabled={receipt.status !== "PLANNED" || shipping} onClick={onShip}>
         Mark In Transit
       </button>
-      <button type="button" disabled={!active} onClick={onReceive}>
+      <button type="button" disabled={!active || remaining === 0} onClick={onReceive}>
         Receive
       </button>
-      <button type="button" disabled={!active} onClick={onCancel}>
+      <button type="button" disabled={!active || linked} onClick={onCancel}>
         Cancel
       </button>
     </div>

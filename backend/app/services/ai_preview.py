@@ -155,7 +155,9 @@ def resolve_action(db: Session, raw: AIActionRaw) -> dict[str, Any]:
     if raw.sku_code:
         sku = db.scalar(select(Sku).where(identifier_matches(db, Sku.sku_code, raw.sku_code)))
         if sku:
-            target_line = next((ln for ln in lines if ln.sku_id == sku.id), None)
+            matching_lines = [line for line in lines if line.sku_id == sku.id]
+            if len(matching_lines) == 1:
+                target_line = matching_lines[0]
     elif len(lines) == 1:
         target_line = lines[0]
 

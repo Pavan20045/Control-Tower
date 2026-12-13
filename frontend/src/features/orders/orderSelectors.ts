@@ -19,6 +19,11 @@ export function getAllowedOrderActions(status: OrderStatus, isPlanner: boolean):
   }
 }
 
+/** Mirror the backend order-line lifecycle, including partially shipped orders. */
+export function canEditOrderLines(status: OrderStatus, isPlanner: boolean): boolean {
+  return isPlanner && status !== "SHIPPED" && status !== "CANCELED";
+}
+
 export function getOutstandingUnits(line: OrderLineDetail): number {
   return line.canceled_at ? 0 : Math.max(0, line.requested_qty - line.shipped_qty);
 }

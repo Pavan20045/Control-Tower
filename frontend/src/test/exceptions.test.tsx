@@ -53,6 +53,9 @@ describe("ExceptionsPage", () => {
     renderWithProviders(<ExceptionsPage />, { role: "planner", route: "/exceptions" });
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(
+      await screen.findByText("Counts reflect only this page and the current filters."),
+    ).toBeInTheDocument();
     await user.click(screen.getByLabelText(/Type/i));
     await user.click(screen.getByRole("option", { name: "Backorder" }));
     await waitFor(() =>

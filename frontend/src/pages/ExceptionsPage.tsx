@@ -179,6 +179,7 @@ export function ExceptionsPage() {
           Showing exception #{exceptionId}. <Link to="/exceptions">Return to the full queue</Link>
         </p>
       )}
+      <p>Counts reflect only this page and the current filters.</p>
       <div className={styles.kpiGrid}>
         <div className={styles.kpiCard}>
           <div className={styles.kpiLabel}>Open exceptions</div>

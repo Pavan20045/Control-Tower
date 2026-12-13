@@ -72,7 +72,7 @@ def get_sku_timeline(
             continue
         zone = zones.get(rec.location_id, BUSINESS_TIMEZONE)
         ev_date = max(business_date(rec.expected_arrival_time, zone), business_date(now, zone))
-        counted_qty = 0 if rec.status == ReceiptStatus.CANCELED else rec.quantity
+        counted_qty = rec.remaining_qty
         raw_events.append(
             (
                 0,

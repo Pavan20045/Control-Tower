@@ -7,7 +7,7 @@ import {
   useGetLocationsQuery,
   useGetSkusQuery,
 } from "../features/catalog/catalogApi";
-import { useGetExceptionsQuery } from "../features/exceptions/exceptionsApi";
+import { useGetOpenExceptionCountsQuery } from "../features/exceptions/exceptionsApi";
 import { useGetInventoryQuery, useGetReceiptsQuery } from "../features/supply/supplyApi";
 import { Dialog } from "../components/Dialog";
 import { FormField } from "../components/FormField";
@@ -23,7 +23,7 @@ export function LocationsPage() {
   const skusQuery = useGetSkusQuery();
   const invQuery = useGetInventoryQuery({});
   const recQuery = useGetReceiptsQuery({});
-  const excQuery = useGetExceptionsQuery({ status: "open", page: 1, page_size: 100 });
+  const exceptionCounts = useGetOpenExceptionCountsQuery();
   const [createLocation, { isLoading: isCreating }] = useCreateLocationMutation();
   const [createOpen, setCreateOpen] = useState(false);
   const [invSearch, setInvSearch] = useState("");
@@ -70,7 +70,6 @@ export function LocationsPage() {
   const skus = skusQuery.data ?? [];
   const inventory = invQuery.data ?? [];
   const receipts = recQuery.data ?? [];
-  const openExceptions = excQuery.data ?? [];
 
   const distinctStockedSkus = new Set(
     inventory.filter((i) => i.on_hand_qty > 0).map((i) => i.sku_id),
@@ -78,15 +77,9 @@ export function LocationsPage() {
   const activeReceipts = receipts.filter(
     (r) => r.status === "PLANNED" || r.status === "IN_TRANSIT",
   ).length;
-  const riskLocs = new Set(
-    openExceptions.flatMap((e) => {
-      const s = skus.find((x) => x.sku_code === e.sku_code);
-      if (!s) return [];
-      return inventory
-        .filter((i) => i.sku_id === s.id && i.on_hand_qty > 0)
-        .map((i) => i.location_id);
-    }),
-  ).size;
+  const riskLocs = exceptionCounts.data
+    ? Object.keys(exceptionCounts.data.by_location ?? {}).length
+    : "—";
 
   const filteredSkus = skus.filter(
     (s) =>

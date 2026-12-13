@@ -615,3 +615,34 @@ def test_support_cannot_run_actions(client: TestClient) -> None:
         headers={**SUPPORT, "Idempotency-Key": "sup-act"},
     )
     assert res.status_code == 403
+
+
+def test_catalog_exception_scope_filters_before_pagination(client: TestClient) -> None:
+    sku_id, first_location = _seed_sku_loc(client, "SCOPE-A")
+    other_sku, second_location = _seed_sku_loc(client, "SCOPE-B")
+    _make_confirmed_order(client, "SCOPE-HIGH", sku_id, 10, "HIGH", pref_loc=first_location)
+    _make_confirmed_order(client, "SCOPE-LOW", sku_id, 5, "LOW", pref_loc=second_location)
+    _make_confirmed_order(client, "SCOPE-OTHER", other_sku, 5, pref_loc=second_location)
+
+    result = client.get(
+        "/api/v1/exceptions",
+        params={"sku_id": sku_id, "location_id": second_location, "page_size": 1},
+        headers=SUPPORT,
+    )
+    assert result.status_code == 200
+    assert [item["order_number"] for item in result.json()] == ["SCOPE-LOW"]
+
+    sku_only = client.get("/api/v1/exceptions", params={"sku_id": other_sku}, headers=SUPPORT)
+    assert {item["order_number"] for item in sku_only.json()} == {"SCOPE-OTHER"}
+    response = client.get("/api/v1/exceptions/open-counts", headers=SUPPORT)
+    assert response.status_code == 200
+    counts = response.json()
+    all_open = client.get("/api/v1/exceptions", headers=SUPPORT).json()
+    assert sum(counts["by_sku"].values()) == len(all_open)
+    assert counts["by_location"][str(first_location)] == sum(
+        item["order_number"] == "SCOPE-HIGH" for item in all_open
+    )
+    assert counts["by_location"][str(second_location)] == sum(
+        item["order_number"] in {"SCOPE-LOW", "SCOPE-OTHER"} for item in all_open
+    )
+    assert counts["backorder_sku_ids"] == sorted([sku_id, other_sku])

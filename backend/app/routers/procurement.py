@@ -9,6 +9,7 @@ from app.core.auth import User, get_current_user, require_planner
 from app.core.database import get_db
 from app.models.procurement import PurchaseOrderStatus
 from app.schemas.procurement import (
+    LegacyPurchaseOrderTransitionRequest,
     PurchaseOrderCreate,
     PurchaseOrderResponse,
     PurchaseOrderTransitionRequest,
@@ -121,15 +122,7 @@ def _po_transition(
     endpoint: str,
 ) -> JSONResponse:
     def _action() -> dict[str, Any]:
-        po = ProcurementService(db).transition_po(
-            po_id,
-            target,
-            payload.version,
-            payload.reason,
-            user,
-            confirmed_qty=payload.confirmed_qty,
-            expected_arrival_time=payload.expected_arrival_time,
-        )
+        po = ProcurementService(db).transition_po(po_id, target, payload, user)
         db.flush()
         db.refresh(po)
         return dict(jsonable_encoder(PurchaseOrderResponse.model_validate(po)))
@@ -138,9 +131,14 @@ def _po_transition(
         db=db,
         idempotency_key=idempotency_key,
         endpoint=endpoint,
-        payload=payload,
+        payload=(
+            payload
+            if payload.lines is not None
+            else LegacyPurchaseOrderTransitionRequest.model_validate(payload.model_dump())
+        ),
         status_code=200,
         action=_action,
+        reserve_before_action=True,
     )
 
 

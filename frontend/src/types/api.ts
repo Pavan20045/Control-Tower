@@ -1,3 +1,6 @@
+export type * from "./supplyApiTypes";
+export type * from "./aiProposalApiTypes";
+
 export type Role = "planner" | "support" | "supervisor" | "guest";
 export type Priority = "HIGH" | "MED" | "LOW";
 export type OrderStatus =
@@ -134,33 +137,6 @@ export interface TimelineEvent {
   running_balance: number;
 }
 
-export type ReceiptStatus = "PLANNED" | "IN_TRANSIT" | "RECEIVED" | "CANCELED";
-
-export interface InventoryBalance {
-  id: number;
-  sku_id: number;
-  location_id: number;
-  on_hand_qty: number;
-  version: number;
-  updated_at: string;
-}
-
-export interface Receipt {
-  id: number;
-  receipt_code: string;
-  sku_id: number;
-  location_id: number;
-  quantity: number;
-  expected_arrival_time: string;
-  original_expected_arrival_time: string;
-  status: ReceiptStatus;
-  received_at: string | null;
-  canceled_at: string | null;
-  version: number;
-  created_at: string;
-  updated_at: string;
-}
-
 export interface ExceptionItem {
   id: number;
   order_id: number;
@@ -251,43 +227,6 @@ export interface AuditLogItem {
   activity_label?: string | null;
   summary?: string | null;
   related_link?: string | null;
-}
-
-export type ProposalStatus = "PENDING" | "APPLIED" | "REJECTED";
-
-export interface AiProposalAction {
-  type: string;
-  receipt_code?: string | null;
-  order_number?: string | null;
-  sku_code?: string | null;
-  location_code?: string | null;
-  days?: number | null;
-  date?: string | null;
-  confidence: number;
-  explanation: string;
-  applicable: boolean;
-  reason_unapplicable: string | null;
-}
-
-export interface AiProposalPreviewItem {
-  line_id: number;
-  before: Record<string, unknown> | null;
-  after: Record<string, unknown> | null;
-}
-
-export interface AiProposal {
-  id: number;
-  interaction_id: number;
-  status: ProposalStatus;
-  actions: AiProposalAction[];
-  selected_indices: number[];
-  entity_versions: Record<string, number>;
-  preview: AiProposalPreviewItem[];
-  preview_hash?: string;
-  created_by: string;
-  created_at: string;
-  decided_by: string | null;
-  decided_at: string | null;
 }
 
 export interface ReassignPreviewReceipt {
