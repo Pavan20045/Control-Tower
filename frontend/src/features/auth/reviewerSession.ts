@@ -71,3 +71,21 @@ export async function endReviewerSession() {
   });
   if (!response.ok) throw new Error("Could not sign out");
 }
+
+export function reviewerEpoch() {
+  return generation;
+}
+
+let recheck: { epoch: number; result: Promise<Role | undefined> } | undefined;
+
+export function recheckReviewerSession(epoch: number): Promise<Role | undefined> {
+  if (epoch !== reviewerEpoch()) return Promise.resolve(undefined);
+  if (recheck?.epoch === epoch) return recheck.result;
+  const result = restoreReviewerSession(AbortSignal.timeout(20_000))
+    .catch(() => undefined)
+    .finally(() => {
+      if (recheck?.result === result) recheck = undefined;
+    });
+  recheck = { epoch, result };
+  return result;
+}

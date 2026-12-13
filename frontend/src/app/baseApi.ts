@@ -1,11 +1,17 @@
 import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
 import { apiBaseUrl } from "./apiConfig";
-import { setVerifiedRole } from "../features/auth/authSlice";
-import { activeReviewerSession, markReviewerSession } from "../features/auth/reviewerSession";
+import type { Role } from "../types/api";
+import {
+  activeReviewerSession,
+  recheckReviewerSession,
+  reviewerEpoch,
+} from "../features/auth/reviewerSession";
+import { syncReviewerRole } from "../features/auth/reviewerSynchronization";
 
 const apiFetch = fetchBaseQuery({ baseUrl: apiBaseUrl });
 
 const sessionQuery: typeof apiFetch = async (args, api, options) => {
+  const epoch = reviewerEpoch();
   const session = activeReviewerSession();
   const request = typeof args === "string" ? { url: args } : args;
   const result = await apiFetch(
@@ -13,9 +19,13 @@ const sessionQuery: typeof apiFetch = async (args, api, options) => {
     api,
     options,
   );
-  if (session !== null && session === activeReviewerSession() && result.error?.status === 401) {
-    markReviewerSession(false);
-    api.dispatch(setVerifiedRole("guest"));
+  if (session !== null && epoch === reviewerEpoch() && result.error?.status === 401) {
+    const verified = await recheckReviewerSession(epoch);
+    const { auth } = api.getState() as { auth: { role: Role } };
+    syncReviewerRole(verified, auth.role, epoch, api.dispatch);
+  }
+  if (epoch !== reviewerEpoch()) {
+    return { error: { status: "CUSTOM_ERROR", error: "The reviewer session changed." } };
   }
   return result;
 };

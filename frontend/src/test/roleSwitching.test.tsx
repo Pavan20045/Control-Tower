@@ -34,7 +34,8 @@ describe("reviewer role switch", () => {
       );
     vi.stubGlobal("fetch", fetcher);
     const onChange = vi.fn();
-    renderWithProviders(<ProfileHarness onChange={onChange} />);
+    renderWithProviders(<ProfileHarness onChange={onChange} />, { role: "guest" });
+    await screen.findByRole("button", { name: "Planner" });
     const openSupport = () => {
       fireEvent.click(screen.getByRole("button", { name: "Planner" }));
       expect(
@@ -44,7 +45,7 @@ describe("reviewer role switch", () => {
       return screen.getByRole("dialog", { name: "Sign in as Support" });
     };
     fireEvent.click(within(openSupport()).getByRole("button", { name: "Cancel" }));
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls.some(([url]) => url.includes("reviewer-session"))).toBe(false);
     const dialog = openSupport();
     fireEvent.change(within(dialog).getByLabelText("Support password"), {
       target: { value: "incorrect-fixture" },
@@ -63,7 +64,8 @@ describe("reviewer role switch", () => {
       .mockResolvedValueOnce(Response.json({ role: "supervisor" }));
     vi.stubGlobal("fetch", fetcher);
     const onChange = vi.fn();
-    renderWithProviders(<ProfileHarness onChange={onChange} />);
+    renderWithProviders(<ProfileHarness onChange={onChange} />, { role: "guest" });
+    await screen.findByRole("button", { name: "Planner" });
     fireEvent.click(screen.getByRole("button", { name: "Planner" }));
     fireEvent.click(screen.getByRole("button", { name: "Supervisor" }));
     fireEvent.change(screen.getByLabelText("Supervisor password"), {
@@ -86,7 +88,8 @@ describe("reviewer role switch", () => {
         ),
     );
     const onChange = vi.fn();
-    renderWithProviders(<ProfileHarness onChange={onChange} />);
+    renderWithProviders(<ProfileHarness onChange={onChange} />, { role: "guest" });
+    await screen.findByRole("button", { name: "Planner" });
     fireEvent.click(screen.getByRole("button", { name: "Planner" }));
     fireEvent.click(screen.getByRole("button", { name: "Support" }));
     fireEvent.change(screen.getByLabelText("Support password"), {

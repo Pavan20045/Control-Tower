@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { lazy, Suspense } from "react";
 import { useSelector } from "react-redux";
-import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { selectRole } from "./features/auth/authSlice";
 import { SignInNotice } from "./features/auth/ReviewerAccess";
@@ -75,16 +75,6 @@ function SupervisorRoute() {
 export function App() {
   const navigate = useNavigate();
   const role = useSelector(selectRole);
-  const { pathname } = useLocation();
-  const initialHome = useRef(pathname === "/");
-
-  useEffect(() => {
-    // The public landing redirects immediately. When an existing Supervisor cookie
-    // resolves after that transition, still take them to their home, not from a deep link.
-    if (!initialHome.current || role !== "supervisor") return;
-    initialHome.current = false;
-    if (pathname === "/" || pathname === "/orders") navigate("/supervisor", { replace: true });
-  }, [navigate, pathname, role]);
   return (
     <ReviewerGate onRoleChange={(verified) => navigate(roleHome(verified), { replace: true })}>
       {(onReviewerSignOut, onSelectRole) => (
