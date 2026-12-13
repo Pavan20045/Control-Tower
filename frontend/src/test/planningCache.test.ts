@@ -7,6 +7,8 @@ import { auditApi } from "../features/audit/auditApi";
 import { dashboardApi } from "../features/dashboard/dashboardApi";
 import { exceptionsApi } from "../features/exceptions/exceptionsApi";
 import { ordersApi } from "../features/orders/ordersApi";
+import { procurementApi } from "../features/procurement/procurementApi";
+import { supplyApi } from "../features/supply/supplyApi";
 import { outboundApi } from "../features/supply/outboundApi";
 
 const orders = ordersApi.endpoints;
@@ -87,6 +89,59 @@ describe("planning cache", () => {
       }
     },
   );
+
+  it("refreshes Procurement, receipt progress, inventory and planning readers after a partial receipt", async () => {
+    let revision = 1;
+    const mockFetch = vi.fn(async (request: Request) => {
+      const path = new URL(request.url).pathname.replace("/api/v1", "");
+      if (path === "/receipts/51/receive") {
+        revision++;
+        return json({ id: 51, received_qty: revision });
+      }
+      if (path === "/receipts") return json([{ id: 51, received_qty: revision }]);
+      if (path === "/inventory") return json([{ id: 7, on_hand_qty: revision }]);
+      if (path === "/purchase-orders") return json([{ id: 42, version: revision }]);
+      if (path === "/dashboard/counts") return json({ total_orders: revision });
+      if (path === "/audit-logs") return json([{ id: revision }]);
+      throw new Error("Unexpected mock request: " + path);
+    });
+    vi.stubGlobal("fetch", mockFetch);
+    const receipts = supplyApi.endpoints.getReceipts;
+    const inventory = supplyApi.endpoints.getInventory;
+    const purchaseOrders = procurementApi.endpoints.getPurchaseOrders;
+    const counts = dashboardApi.endpoints.getDashboardCounts;
+    const audit = auditApi.endpoints.getAuditLogs;
+    const subscriptions = [
+      store.dispatch(receipts.initiate({})),
+      store.dispatch(inventory.initiate({})),
+      store.dispatch(purchaseOrders.initiate({})),
+      store.dispatch(counts.initiate()),
+      store.dispatch(audit.initiate({})),
+    ];
+    try {
+      await Promise.all(subscriptions.map((query) => query.unwrap()));
+      await store
+        .dispatch(
+          supplyApi.endpoints.receiveReceipt.initiate({
+            id: 51,
+            version: 1,
+            quantity: 1,
+            idempotencyKey: "partial-receipt-test",
+          }),
+        )
+        .unwrap();
+      await waitFor(() => {
+        const state = store.getState();
+        expect(receipts.select({})(state).data?.[0].received_qty).toBe(2);
+        expect(inventory.select({})(state).data?.[0].on_hand_qty).toBe(2);
+        expect(purchaseOrders.select({})(state).data?.[0].version).toBe(2);
+        expect(counts.select()(state).data?.total_orders).toBe(2);
+        expect(audit.select({})(state).data?.[0].id).toBe(2);
+      });
+    } finally {
+      subscriptions.forEach((query) => query.unsubscribe());
+    }
+  });
 
   it("clears authorized cached results after a verified role change", async () => {
     const fetchMock = vi
