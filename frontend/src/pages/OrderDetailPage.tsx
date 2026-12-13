@@ -17,6 +17,7 @@ import { AddOrderLineDialog } from "../features/orders/AddOrderLineDialog";
 import { EditOrderLineDialog } from "../features/orders/EditOrderLineDialog";
 import { SplitShipmentDialog } from "../features/exceptions/SplitShipmentDialog";
 import {
+  canEditOrderLines,
   getAllowedOrderActions,
   getOutstandingUnits,
   getShipmentReadiness,
@@ -107,6 +108,7 @@ export function OrderDetailPage() {
   }
 
   const allowed = getAllowedOrderActions(order.status, isPlanner);
+  const canEditLines = canEditOrderLines(order.status, isPlanner);
   const { shippable, canFill } = getShipmentReadiness(order);
   const shipmentMode = allowed.includes("ship") && canFill ? "ship" : "split";
   const outstanding = (l: OrderLineDetail) =>
@@ -200,6 +202,10 @@ export function OrderDetailPage() {
               <button type="button" onClick={() => setOverrideLineId(l.id)}>
                 Override Date
               </button>
+            </>
+          )}
+          {canEditLines && !l.canceled_at && (
+            <>
               <button type="button" onClick={() => setEditLine(l)}>
                 Edit Qty
               </button>
@@ -431,12 +437,11 @@ export function OrderDetailPage() {
             {shipmentMode === "ship" ? "Ship" : "Split Shipment"}
           </button>
         )}
-        {isPlanner &&
-          ["DRAFT", "CONFIRMED", "FULFILLING", "PARTIALLY_SHIPPED"].includes(order.status) && (
-            <button type="button" onClick={() => setAddLineOpen(true)}>
-              Add Line
-            </button>
-          )}
+        {canEditLines && (
+          <button type="button" onClick={() => setAddLineOpen(true)}>
+            Add Line
+          </button>
+        )}
         {allowed.includes("cancel") && (
           <button type="button" onClick={() => setCancelOpen(true)}>
             Cancel Order
