@@ -43,7 +43,7 @@ def _login(client: TestClient, token: str, ui: str, role: str) -> str:
     )
     assert response.status_code == 200, response.text
     assert response.json() == {"role": role}
-    return response.headers["set-cookie"].split(";", maxsplit=1)[0]
+    return str(response.headers["set-cookie"]).split(";", maxsplit=1)[0]
 
 
 def _role_on_worker(app: FastAPI, api: str, cookie: str) -> str:
