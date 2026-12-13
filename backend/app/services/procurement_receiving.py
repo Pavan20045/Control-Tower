@@ -9,7 +9,7 @@ from app.models.procurement import PurchaseOrder, PurchaseOrderLine, PurchaseOrd
 from app.models.supply import Receipt, ReceiptStatus
 from app.repositories.procurement_receiving import (
     lock_purchase_order,
-    po_id_for_receipt,
+    po_ids_for_receipt,
     po_sku_ids,
     read_linked_receipts,
 )
@@ -40,7 +40,10 @@ def lock_receipt_scope(db: Session, receipt_id: int) -> LockedReceipt:
     original = repo.get_by_id(receipt_id)
     if original is None:
         raise NotFoundError(f"Receipt {receipt_id} not found")
-    po_id = po_id_for_receipt(db, receipt_id)
+    po_ids = po_ids_for_receipt(db, receipt_id)
+    if len(po_ids) > 1:
+        raise ConflictError("This receipt has conflicting purchase order links")
+    po_id = po_ids[0] if po_ids else None
     sku_ids = po_sku_ids(db, po_id) if po_id is not None else []
     lock_skus(db, [original.sku_id, *sku_ids])
     po = lock_purchase_order(db, po_id) if po_id is not None else None

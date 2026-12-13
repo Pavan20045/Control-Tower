@@ -5,9 +5,9 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
-from app.core.auth import User, get_demo_reader, require_planner
+from app.core.auth import Role, User, get_demo_reader, require_planner
 from app.core.database import get_db
-from app.models.supply import ReceiptStatus
+from app.models.supply import Receipt, ReceiptStatus
 from app.schemas.supply import (
     InventoryAdjustRequest,
     InventoryBalanceResponse,
@@ -75,12 +75,12 @@ def adjust_inventory(
 @router.get("/receipts", response_model=list[ReceiptResponse])
 def list_receipts(
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(get_demo_reader)],
+    user: Annotated[User, Depends(get_demo_reader)],
     sku_id: int | None = None,
     status: ReceiptStatus | None = None,
 ) -> list[ReceiptResponse]:
     receipts = SupplyService(db).list_receipts(sku_id=sku_id, status=status)
-    return [ReceiptResponse.model_validate(r) for r in receipts]
+    return [_receipt_response(r, user) for r in receipts]
 
 
 @router.post("/receipts", response_model=ReceiptResponse, status_code=201)
@@ -131,9 +131,17 @@ def bulk_create_receipts(
 def get_receipt(
     receipt_id: int,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(get_demo_reader)],
+    user: Annotated[User, Depends(get_demo_reader)],
 ) -> ReceiptResponse:
-    return ReceiptResponse.model_validate(SupplyService(db).get_receipt(receipt_id))
+    return _receipt_response(SupplyService(db).get_receipt(receipt_id), user)
+
+
+def _receipt_response(receipt: Receipt, user: User) -> ReceiptResponse:
+    response = ReceiptResponse.model_validate(receipt)
+    # Procurement remains sign-in-only even for read-only synthetic demos.
+    if user.role == Role.GUEST:
+        response.purchase_order_id = None
+    return response
 
 
 @router.patch("/receipts/{receipt_id}", response_model=ReceiptResponse)

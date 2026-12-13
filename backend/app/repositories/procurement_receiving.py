@@ -5,13 +5,12 @@ from app.models.procurement import PurchaseOrder, PurchaseOrderLine
 from app.models.supply import Receipt
 
 
-def po_id_for_receipt(db: Session, receipt_id: int) -> int | None:
-    """Find the immutable purchase order for a receipt."""
-    return db.scalar(
-        select(PurchaseOrderLine.purchase_order_id).where(
-            PurchaseOrderLine.receipt_id == receipt_id
-        )
+def po_ids_for_receipt(db: Session, receipt_id: int) -> list[int]:
+    """Read purchase order bindings, including any conflicting historical duplicates."""
+    stmt = select(PurchaseOrderLine.purchase_order_id).where(
+        PurchaseOrderLine.receipt_id == receipt_id
     )
+    return list(db.scalars(stmt.limit(2)))
 
 
 def po_sku_ids(db: Session, po_id: int) -> list[int]:
