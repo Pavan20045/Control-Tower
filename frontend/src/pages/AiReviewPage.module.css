@@ -214,10 +214,3 @@
   border-radius: 12px;
   padding: 1.15rem;
 }
-
-.historyCard {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: 12px;
-  padding: 1.15rem;
-}

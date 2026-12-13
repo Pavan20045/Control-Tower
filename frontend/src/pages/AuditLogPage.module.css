@@ -242,16 +242,6 @@
   padding: 0.65rem 0.75rem;
 }
 
-.techPre {
-  margin: 0.4rem 0 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.8rem;
-  line-height: 1.45;
-  color: var(--text-primary);
-  overflow-x: auto;
-  max-height: 240px;
-}
-
 .techKvList {
   display: flex;
   flex-direction: column;
