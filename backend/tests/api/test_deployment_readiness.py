@@ -190,3 +190,49 @@ def test_reviewer_sessions_fail_closed_on_bad_credential_origin_and_expiry(
     clock += reviewer_sessions.SESSION_TTL_SECONDS
     assert client.get("/api/v1/me").status_code == 401
     assert client.get("/api/v1/suppliers").status_code == 401
+
+
+@pytest.mark.parametrize("role", ["planner", "supervisor"])
+def test_opted_in_demo_short_password_is_only_for_browser_sessions(
+    monkeypatch: pytest.MonkeyPatch, role: str
+) -> None:
+    password = "demo-test-" + role[:1]
+    config = hosted(
+        public_demo_read_only=True,
+        allow_short_demo_passwords=True,
+        **{f"demo_{role}_token": password},
+    )
+    monkeypatch.setattr(auth, "settings", config)
+    client = TestClient(create_app(config), base_url="https://api.example")
+    headers = {"Origin": ORIGIN, "Authorization": f"Bearer {password}"}
+    assert client.get("/api/v1/me", headers=headers).status_code == 401
+    other = "supervisor" if role == "planner" else "planner"
+    assert client.post(f"/api/v1/reviewer-session?role={other}", headers=headers).status_code == 401
+    assert client.get("/api/v1/me").json() == {"role": "guest"}
+    signed_in = client.post(f"/api/v1/reviewer-session?role={role}", headers=headers)
+    assert signed_in.json() == {"role": role}
+    assert "Secure" in signed_in.headers["Set-Cookie"]
+    assert client.get("/api/v1/me").json() == {"role": role}
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"public_demo_read_only": True, "demo_planner_token": "fixture-weak"},
+        {"allow_short_demo_passwords": True, "demo_supervisor_token": "fixture-weak"},
+        {
+            "public_demo_read_only": True,
+            "allow_short_demo_passwords": True,
+            "demo_support_token": "fixture-weak",
+        },
+        {
+            "public_demo_read_only": True,
+            "allow_short_demo_passwords": True,
+            "demo_planner_token": "fixture-weak",
+            "demo_supervisor_token": "fixture-weak",
+        },
+    ],
+)
+def test_demo_exception_does_not_weaken_other_credentials(overrides: dict[str, object]) -> None:
+    with pytest.raises(ValueError, match="distinct"):
+        create_app(hosted(**overrides))

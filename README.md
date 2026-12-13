@@ -69,7 +69,7 @@ AI_MODEL=gpt-4o-mini
 AI_BASE_URL=https://api.openai.com/v1
 ```
 
-For local browser sign-in, add distinct values for `DEMO_PLANNER_TOKEN`, `DEMO_SUPERVISOR_TOKEN`, and `DEMO_SUPPORT_TOKEN` to the private root `.env` for the roles you need. Use `PUBLIC_DEMO_READ_ONLY=true` only with a synthetic demo database to enable password-free reads. Open `http://localhost:5173` with the default setup; if using another frontend origin, add its exact URL to the backend's `CORS_ORIGINS` JSON list. Never use local demo passwords on a hosted instance.
+For local browser sign-in, add distinct values for `DEMO_PLANNER_TOKEN`, `DEMO_SUPERVISOR_TOKEN`, and `DEMO_SUPPORT_TOKEN` to the private root `.env` for the roles you need. Use `PUBLIC_DEMO_READ_ONLY=true` only with a synthetic demo database to enable password-free reads. Open `http://localhost:5173` with the default setup; if using another frontend origin, add its exact URL to the backend's `CORS_ORIGINS` JSON list. Keep strong, distinct hosted passwords. A synthetic hosted demo can explicitly opt into shorter Planner and Supervisor passwords for browser sign-in using `ALLOW_SHORT_DEMO_PASSWORDS=true` alongside `PUBLIC_DEMO_READ_ONLY=true`. Support and direct API authentication still require strong hosted credentials. Leave the exception off for any environment with real data.
 
 ### 3. Backend Setup, Migrations & Seed
 ```powershell

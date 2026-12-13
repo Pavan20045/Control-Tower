@@ -19,6 +19,7 @@ class Settings(BaseSettings):
 
     database_url: str = "mysql+pymysql://root:password@localhost:3306/control_tower"
     public_demo_read_only: bool = False
+    allow_short_demo_passwords: bool = False
     cors_origins: list[str] = Field(default_factory=list)
     demo_planner_token: SecretStr | None = None
     demo_support_token: SecretStr | None = None
@@ -62,25 +63,44 @@ class Settings(BaseSettings):
                 raise ValueError("CORS_ORIGINS must contain exact origins without paths")
         return self
 
+    def reviewer_credential_minimum(self, role: str, *, session_exchange: bool = False) -> int:
+        """Keep shorter passwords inside opted-in synthetic demo browser sign-in."""
+        if self.local_demo:
+            return 1
+        if (
+            session_exchange
+            and self.public_demo_read_only
+            and self.allow_short_demo_passwords
+            and role in {"planner", "supervisor"}
+        ):
+            return 9
+        return 32
+
     def validate_reviewer_credentials(self) -> None:
         if not self.local_demo:
             planner = self.demo_planner_token.get_secret_value() if self.demo_planner_token else ""
             support = self.demo_support_token.get_secret_value() if self.demo_support_token else ""
             if (
-                not _valid_reviewer_credential(planner)
+                not _valid_reviewer_credential(
+                    planner, self.reviewer_credential_minimum("planner", session_exchange=True)
+                )
                 or not _valid_reviewer_credential(support)
                 or planner == support
             ):
                 raise ValueError("Set two distinct strong reviewer credentials for hosted mode")
             if self.demo_supervisor_token is not None:
                 supervisor = self.demo_supervisor_token.get_secret_value()
-                if not _valid_reviewer_credential(supervisor) or supervisor in (planner, support):
+                minimum = self.reviewer_credential_minimum("supervisor", session_exchange=True)
+                if not _valid_reviewer_credential(supervisor, minimum) or supervisor in (
+                    planner,
+                    support,
+                ):
                     raise ValueError("DEMO_SUPERVISOR_TOKEN must be strong and distinct")
 
 
-def _valid_reviewer_credential(token: str) -> bool:
+def _valid_reviewer_credential(token: str, minimum: int = 32) -> bool:
     return (
-        32 <= len(token) <= 512
+        minimum <= len(token) <= 512
         and token.isascii()
         and token.isprintable()
         and not any(char.isspace() for char in token)

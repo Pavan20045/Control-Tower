@@ -51,7 +51,7 @@ def get_bearer_user(authorization: str | None = Header(default=None)) -> User:
 
 def get_reviewer_user(authorization: str | None = Header(default=None)) -> User:
     """Exchange configured credentials only, not the legacy local API tokens."""
-    return _configured_reviewer(_bearer_token(authorization))
+    return _configured_reviewer(_bearer_token(authorization), session_exchange=True)
 
 
 def _bearer_token(authorization: str | None) -> str:
@@ -60,9 +60,8 @@ def _bearer_token(authorization: str | None) -> str:
     return authorization.removeprefix("Bearer ").strip()
 
 
-def _configured_reviewer(token: str) -> User:
-    minimum = 1 if settings.local_demo else 32
-    if not (minimum <= len(token) <= 512 and token.isascii() and token not in _TOKEN_REGISTRY):
+def _configured_reviewer(token: str, *, session_exchange: bool = False) -> User:
+    if not (1 <= len(token) <= 512 and token.isascii() and token not in _TOKEN_REGISTRY):
         raise UnauthorizedError("Invalid bearer token")
     supplied = token.encode("ascii")
     for secret, role in (
@@ -70,6 +69,11 @@ def _configured_reviewer(token: str) -> User:
         (settings.demo_support_token, Role.SUPPORT),
         (settings.demo_supervisor_token, Role.SUPERVISOR),
     ):
+        minimum = settings.reviewer_credential_minimum(
+            role.value, session_exchange=session_exchange
+        )
+        if len(token) < minimum:
+            continue
         if secret is not None and compare_digest(supplied, secret.get_secret_value().encode()):
             return User(username=f"{role.value}@reviewer.local", role=role)
     raise UnauthorizedError("Invalid bearer token")
