@@ -23,6 +23,32 @@ from app.services.procurement_reconciliation import apply_reconciliation, plan_r
 _ACTOR = User("system:test-po-repair", Role.SUPERVISOR)
 
 
+def _post_fixture_receipt(db: Session, receipt: Receipt) -> InventoryTransaction:
+    movement = InventoryTransaction(
+        sku_id=receipt.sku_id,
+        location_id=receipt.location_id,
+        delta_qty=2,
+        balance_after=46,
+        tx_type=InventoryTxType.RECEIPT,
+        reference_type="receipt",
+        reference_id=receipt.id,
+        reason="Existing receipt",
+        actor="fixture",
+    )
+    db.add_all(
+        [
+            ReceiptEvent(
+                receipt_id=receipt.id, event_type="RECEIVED", quantity_received=2, actor="fixture"
+            ),
+            InventoryBalance(
+                sku_id=receipt.sku_id, location_id=receipt.location_id, on_hand_qty=46
+            ),
+            movement,
+        ]
+    )
+    return movement
+
+
 @pytest.fixture()
 def legacy_receiving(db_session: Session) -> tuple[PurchaseOrder, InventoryTransaction]:
     sku = Sku(sku_code="OLD-SKU", name="Test SKU")
@@ -48,17 +74,7 @@ def legacy_receiving(db_session: Session) -> tuple[PurchaseOrder, InventoryTrans
     )
     db_session.add_all([po, receipt])
     db_session.flush()
-    movement = InventoryTransaction(
-        sku_id=sku.id,
-        location_id=site.id,
-        delta_qty=2,
-        balance_after=46,
-        tx_type=InventoryTxType.RECEIPT,
-        reference_type="receipt",
-        reference_id=receipt.id,
-        reason="Existing receipt",
-        actor="fixture",
-    )
+    movement = _post_fixture_receipt(db_session, receipt)
     db_session.add_all(
         [
             PurchaseOrderLine(
@@ -71,11 +87,6 @@ def legacy_receiving(db_session: Session) -> tuple[PurchaseOrder, InventoryTrans
                 expected_arrival_time=clock,
                 receipt_id=receipt.id,
             ),
-            ReceiptEvent(
-                receipt_id=receipt.id, event_type="RECEIVED", quantity_received=2, actor="fixture"
-            ),
-            InventoryBalance(sku_id=sku.id, location_id=site.id, on_hand_qty=46),
-            movement,
         ]
     )
     db_session.commit()

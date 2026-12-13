@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy import update
@@ -53,14 +53,15 @@ def test_partial_credit_is_physical_or_future_but_never_both(
         client, f"/receipts/{receipt['id']}/receive", {"version": first["version"]}, "part-second"
     )
 
-    for key, day, credited in (
-        ("older", business_date(clock - timedelta(days=1)), 4),
-        ("current", business_date(clock), 6),
-    ):
-        result = client.post(
-            _REPORT,
-            json={"period": "custom", "date_from": str(day), "date_to": str(day)},
-            headers={"Idempotency-Key": f"report-{key}"},
-        )
-        assert result.status_code == 200, result.text
-        assert result.json()["inbound"]["received_by_uom"] == [{"uom": "each", "qty": credited}]
+    _assert_report_credits(client, business_date(clock - timedelta(days=1)), 4)
+    _assert_report_credits(client, business_date(clock), 6)
+
+
+def _assert_report_credits(client: TestClient, day: date, credited: int) -> None:
+    result = client.post(
+        _REPORT,
+        json={"period": "custom", "date_from": str(day), "date_to": str(day)},
+        headers={"Idempotency-Key": f"report-{day}"},
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["inbound"]["received_by_uom"] == [{"uom": "each", "qty": credited}]
