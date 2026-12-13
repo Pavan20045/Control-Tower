@@ -43,6 +43,15 @@ If a release causes a critical regression, redeploy the known working builds by 
 3. Via the Session Pooler use usernames `deepfabric_migrator.<project-ref>` and `deepfabric_runtime.<project-ref>`. Both use TLS `verify-full` and the project's CA; use protected libpq service/password files or a secret store. Verify `SELECT current_user,current_schema(),current_setting('TimeZone')` for both; expect the intended role, `deepfabric`, `UTC`. In psql use `\conninfo` to verify TLS to the pooler; server-side `pg_stat_ssl` alone need not describe the client hop.
 4. Set **only that one job's** `DATABASE_URL` to the schema-owner migration connection and run `python -m alembic upgrade head`. Run `psql -X "service=approved_demo_migrator" -v ON_ERROR_STOP=1 -1 -f scripts/deployment/supabase_runtime_grants.sql`. Keep migration credentials off the Render runtime; do not migrate in Start Command. On Render Free do this in a separately authorized manual step; the pre-deploy hook requires a paid service.
 5. With the runtime role verify app reads/writes and that CREATE, TRUNCATE and audit UPDATE are denied. Audit writes are append-only at the database grants layer. Keep grants aligned when new application tables are introduced. Retain at least one spare pooled connection and check the live per-role and overall capacity with staging traffic.
+   Reviewer sessions require revision `75b1f0e419c2` and the runtime grant/policy
+   in step 4 before deploying the new API. The same HttpOnly cookie and origin
+   checks still apply. Existing in-memory cookies require one sign-in after
+   upgrade; subsequently, sessions survive backend restarts until expiry,
+   sign-out or role switching. A code rollback can leave the auth table
+   in place; the old process will not reuse the durable sessions. An explicit
+   schema downgrade drops session rows and signs everyone out, but does not
+   change operational records.
+
 
 ## Guarded sample data import
 

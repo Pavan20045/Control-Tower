@@ -2,8 +2,10 @@ from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings, settings
+from app.core.database import SessionLocal
 from app.core.errors import register_error_handlers
 from app.core.logging import RequestIdMiddleware
 from app.core.reviewer_attempts import ReviewerAttemptLimiter
@@ -27,7 +29,9 @@ from app.routers import (
 )
 
 
-def create_app(config: Settings = settings) -> FastAPI:
+def create_app(
+    config: Settings = settings, *, reviewer_session_factory: sessionmaker[Session] = SessionLocal
+) -> FastAPI:
     config.validate_reviewer_credentials()
     app = FastAPI(
         title="Supply Chain Order Promising & Inventory Control Tower",
@@ -40,7 +44,7 @@ def create_app(config: Settings = settings) -> FastAPI:
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
     )
-    app.state.reviewer_sessions = ReviewerSessions()
+    app.state.reviewer_sessions = ReviewerSessions(reviewer_session_factory)
     app.state.reviewer_attempts = ReviewerAttemptLimiter()
 
     @app.middleware("http")

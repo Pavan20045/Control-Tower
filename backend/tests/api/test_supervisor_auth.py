@@ -4,7 +4,7 @@ import pytest
 from fastapi import Depends
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core import auth
 from app.core.auth import User, require_supervisor
@@ -51,10 +51,11 @@ def test_optional_distinct_supervisor_credential(monkeypatch: pytest.MonkeyPatch
 
 def test_supervisor_session_and_strict_dashboard_dependency(
     monkeypatch: pytest.MonkeyPatch,
+    reviewer_session_factory: sessionmaker[Session],
 ) -> None:
     config = _hosted()
     monkeypatch.setattr(auth, "settings", config)
-    app = create_app(config)
+    app = create_app(config, reviewer_session_factory=reviewer_session_factory)
 
     @app.post("/supervisor-guard-probe")
     @app.get("/supervisor-guard-probe")
@@ -97,7 +98,7 @@ def test_supervisor_inherits_planner_access_and_keeps_audit_identity(
 ) -> None:
     config = _hosted()
     monkeypatch.setattr(auth, "settings", config)
-    app = create_app(config)
+    app = create_app(config, reviewer_session_factory=sessionmaker(bind=db_session.get_bind()))
     app.dependency_overrides[get_db] = lambda: db_session
     client = TestClient(app, base_url="https://api.example")
     assert client.post("/api/v1/reviewer-session", headers=_headers(SUPERVISOR)).status_code == 200
