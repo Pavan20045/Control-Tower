@@ -51,5 +51,6 @@ describe("public demo navigation", () => {
     expect(selectCanUseAi({ auth: { role: "guest" } })).toBe(false);
     expect(selectCanUseAi({ auth: { role: "support" } })).toBe(true);
     expect(selectCanUseAi({ auth: { role: "planner" } })).toBe(true);
+    expect(selectCanUseAi({ auth: { role: "supervisor" } })).toBe(true);
   });
 });

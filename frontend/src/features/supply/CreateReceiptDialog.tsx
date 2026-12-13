@@ -2,31 +2,14 @@ import { useState, type FormEvent } from "react";
 import { Dialog } from "../../components/Dialog";
 import { FormField } from "../../components/FormField";
 import { useIdempotentKey } from "../../hooks/useIdempotentMutation";
-import type { Location, Receipt, Sku } from "../../types/api";
+import type { Location, Sku } from "../../types/api";
 import { parseApiError } from "../../utils/errors";
-import {
-  fromDateTimeInput,
-  parseApiInstant,
-  resolveTimeZone,
-  timeZoneLabel,
-  toDateTimeInput,
-} from "../../utils/format";
+import { resolveTimeZone, timeZoneLabel } from "../../utils/format";
 import { useGetLocationsQuery, useGetSkusQuery } from "../catalog/catalogApi";
 import styles from "../orders/OrderForms.module.css";
-import { useCreateReceiptMutation, useUpdateReceiptMutation } from "./supplyApi";
+import { useCreateReceiptMutation } from "./supplyApi";
 
-function convertEta(
-  value: string,
-  timeZone: string,
-  setError: (message: string) => void,
-): string | null {
-  try {
-    return fromDateTimeInput(value, timeZone);
-  } catch (err) {
-    setError(err instanceof Error ? err.message : "Enter a valid arrival time.");
-    return null;
-  }
-}
+import { convertEta } from "./receiptDateInput";
 
 export function CreateReceiptDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { data: skus = [] } = useGetSkusQuery();
@@ -155,100 +138,6 @@ export function CreateReceiptDialog({ open, onClose }: { open: boolean; onClose:
           </button>
           <button type="submit" disabled={isLoading} className={styles.primaryBtn}>
             {isLoading ? "Creating..." : "Create Receipt"}
-          </button>
-        </div>
-      </form>
-    </Dialog>
-  );
-}
-
-export function EditReceiptDialog({
-  receipt,
-  timeZone,
-  onClose,
-  onConflict,
-}: {
-  receipt: Receipt;
-  timeZone: string;
-  onClose: () => void;
-  onConflict: () => void;
-}) {
-  const [updateReceipt, { isLoading }] = useUpdateReceiptMutation();
-  const [qty, setQty] = useState(String(receipt.quantity));
-  const originalWallTime = toDateTimeInput(receipt.expected_arrival_time, timeZone);
-  const [eta, setEta] = useState(originalWallTime);
-  const [reason, setReason] = useState("");
-  const [errMsg, setErrMsg] = useState<string | null>(null);
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setErrMsg(null);
-    if (Number(qty) <= 0 || !eta || !reason.trim()) {
-      setErrMsg("Quantity > 0, arrival time, and reason are required.");
-      return;
-    }
-    const toUtc =
-      eta === originalWallTime
-        ? parseApiInstant(receipt.expected_arrival_time)?.toISOString()
-        : convertEta(eta, timeZone, setErrMsg);
-    if (!toUtc) return;
-    try {
-      await updateReceipt({
-        id: receipt.id,
-        body: {
-          quantity: Number(qty),
-          expected_arrival_time: toUtc,
-          reason: reason.trim(),
-          version: receipt.version,
-        },
-      }).unwrap();
-      onClose();
-    } catch (err) {
-      const parsed = parseApiError(err);
-      setErrMsg(parsed.message);
-      if (parsed.status === 409) onConflict();
-    }
-  };
-
-  return (
-    <Dialog open title={`Edit ${receipt.receipt_code}`} onClose={onClose}>
-      <form onSubmit={handleSubmit} className={styles.form} noValidate>
-        {errMsg && (
-          <p className={styles.serverError} role="alert">
-            {errMsg}
-          </p>
-        )}
-        <FormField id="er-qty" label="Quantity">
-          <input
-            id="er-qty"
-            type="number"
-            min={1}
-            value={qty}
-            onChange={(e) => setQty(e.target.value)}
-          />
-        </FormField>
-        <FormField id="er-eta" label={"Expected Arrival (" + timeZoneLabel(timeZone) + ")"}>
-          <input
-            id="er-eta"
-            type="datetime-local"
-            value={eta}
-            onChange={(e) => setEta(e.target.value)}
-          />
-        </FormField>
-        <FormField id="er-reason" label="Reason">
-          <input
-            id="er-reason"
-            type="text"
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-          />
-        </FormField>
-        <div className={styles.actions}>
-          <button type="button" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" disabled={isLoading} className={styles.primaryBtn}>
-            {isLoading ? "Saving..." : "Save Changes"}
           </button>
         </div>
       </form>

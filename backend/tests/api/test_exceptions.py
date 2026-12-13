@@ -279,6 +279,25 @@ def test_exceptions_sorted_by_risk_and_filterable(client: TestClient) -> None:
     assert all(e["order_number"] == "ORD-HIGH" for e in high_only)
 
 
+def test_exact_exception_filter_returns_the_chosen_record(client: TestClient) -> None:
+    sku_id, location_id = _seed_sku_loc(client, "FOCUS", 0)
+    order = _make_confirmed_order(client, "EXACT-OUT", sku_id, 10)
+    _make_confirmed_order(client, "OTHER-OUT", sku_id, 5)
+    rows = client.get("/api/v1/exceptions", headers=PLANNER).json()
+    selected = next(row for row in rows if row["order_id"] == order["id"])
+    response = client.get(
+        "/api/v1/exceptions",
+        params={"exception_id": selected["id"], "status": "all"},
+        headers=PLANNER,
+    )
+    assert response.status_code == 200
+    assert [row["id"] for row in response.json()] == [selected["id"]]
+    assert (
+        client.get("/api/v1/exceptions", params={"exception_id": 99999}, headers=PLANNER).json()
+        == []
+    )
+
+
 def test_expedite_receipt_improves_promise(client: TestClient) -> None:
     sku_id, loc_id = _seed_sku_loc(client, "EXP", 0)
     eta = today_business() + timedelta(days=5)
@@ -527,9 +546,7 @@ def test_orders_ship_uses_same_partial_shipment_audit_snapshot(client: TestClien
     assert shipment["location_id"] == loc_id
     ship_logs = [event for event in logs if event["action"] == "ORDER_SHIP"]
     assert len(ship_logs) == 1
-    _assert_partial_audit(
-        ship_logs[0], shipment, "ORD-SHIP", "SHIP", "FULFILLING", None
-    )
+    _assert_partial_audit(ship_logs[0], shipment, "ORD-SHIP", "SHIP", "FULFILLING", None)
     assert "ACTION_SPLIT_SHIPMENT" not in [event["action"] for event in logs]
 
     # Restock and finish: previous quantities must come from the persisted partial shipment.

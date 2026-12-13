@@ -27,7 +27,7 @@ Supabase PostgreSQL is an additional hosting option, not a replacement for the a
   - **Exception Summary**: Advisory `{what_happened, current_plan, next_best_actions}` for orders with open exceptions.
   - **Customer Communication Draft**: Generate and regenerate an order update, edit or copy the draft, or save it to order history. The app does not send messages.
   - **SKU Shortage Insights**: Review affected SKUs, uncovered quantities, and suggested next steps. Insights are advisory and do not execute operational actions.
-- **Frontend**: React + TypeScript (strict) + Redux Toolkit (RTK Query) + Vite: Orders List (`/orders`), Order Detail (`/orders/:id`), Supply, Dashboard, SKUs, Locations, Exceptions, AI Planning Studio, Audit Logs, and Procurement.
+- **Frontend**: React + TypeScript (strict) + Redux Toolkit (RTK Query) + Vite: Orders List (`/orders`), Order Detail (`/orders/:orderNumber`, with legacy numeric redirects), Supply, Dashboard, SKUs, Locations, Exceptions, AI Planning Studio, Audit Logs, and Procurement.
 
 **Implemented stretch features:** Procurement, Customer Communication Draft, and SKU Shortage Insights are part of the hosted release.
 
@@ -244,6 +244,55 @@ Prompt and schema references: [AI design](docs/AI_DESIGN.md), [AI schemas](backe
 - Default is `AI_PROVIDER=mock` (deterministic, no key required).
 - To switch to a live OpenAI-compatible provider, set `AI_PROVIDER=openai`, `AI_API_KEY`, `AI_MODEL`, and `AI_BASE_URL` in `.env`, then run `python -m scripts.ai_smoke` from `backend/`.
 
+
+## Supervisor Dashboard and Warehouse Intelligence Reports
+
+Use the same reviewer sign-in dialog. A successful Supervisor sign-in opens
+`/supervisor`; the secure session restores on refresh. Supervisor inherits
+Planner capabilities without changing the actor or role recorded in audit.
+Only Supervisors can open the operational dashboard and generate its reports.
+
+Set a distinct strong **`DEMO_SUPERVISOR_TOKEN`** on the hosted **backend only**
+(32–512 printable ASCII characters, no whitespace). Leave it unset if the
+role is not needed. Never place reviewer or provider credentials in the
+repository, frontend configuration, or URL. Local auth verification can use
+a production build over loopback HTTPS with isolated test credentials;
+the normal development role switcher remains Planner/Support only.
+
+| Capability | Planner | Support | Supervisor |
+| --- | --- | --- | --- |
+| Read operational modules and audit | Yes | Yes | Yes |
+| Modify orders, inventory, inbound, outbound, procurement, or exceptions | Yes | No | Yes, inherited |
+| Generate advisory AI outputs | Yes | Existing advisory access | Yes, inherited |
+| Preview and confirm operational AI proposals | Yes | No | Yes, inherited |
+| Use Supervisor analytics, critical issues and Warehouse Intelligence Reports | No | No | Yes |
+
+Supervisor metrics use current inventory and persisted allocations, shipments,
+ledger activity, and exception scores. Physical inventory is grouped by unit
+of measure; reserved stock is capped by actual on-hand stock. Unassigned
+demand is reported separately. Issue ranking is risk descending, then priority,
+requested date, and first detection. Date filters use IST and scope dated
+orders, exceptions, receipts, and historical events, not a reconstructed
+inventory snapshot.
+
+**Fifth AI capability:** Warehouse Intelligence Reports compile a verified current
+snapshot and actual events for a chosen warehouse scope and daily, weekly, monthly,
+or custom period. The report distinguishes verified operational facts from advisory
+interpretation; it marks deterministic fallback when live generation is unavailable.
+Investigation links open the same Orders, Exceptions, Inbound and Location views;
+corrective actions still require the existing confirmation flow. Reports can be
+copied, regenerated, or printed to PDF using the browser’s Save as PDF option.
+
+On the hosted backend, optional **`AI_SECONDARY_API_KEY`** uses the same configured
+`AI_BASE_URL` and model if the primary credential is rejected, throttled, or unavailable.
+It is shared by all five AI features; mock mode makes no provider requests. Never set
+it as a frontend variable. Supervisor report audit records are append-only and
+separate from the Planner AI interaction history. Apply the additive Alembic
+revision `933ef174b035` and the PostgreSQL runtime grants before enabling reports
+on an existing hosted database. Rolling back application code does not require
+dropping the private audit table or rewriting historical records.
+
+Permanent cross-module implementation requirements are in [AGENTS.md](AGENTS.md).
 
 ## Procurement Module — Stretch (beyond the brief)
 

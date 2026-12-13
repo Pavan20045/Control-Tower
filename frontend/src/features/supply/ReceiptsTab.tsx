@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 import { useSelector } from "react-redux";
+import { useSearchParams } from "react-router-dom";
 import { DataTable, type Column } from "../../components/DataTable";
 import { Dialog } from "../../components/Dialog";
-import { FilterBar } from "../../components/FilterBar";
 import { FormField } from "../../components/FormField";
 import { StatusText } from "../../components/StatusText";
 import { ViewState } from "../../components/ViewState";
@@ -12,7 +12,10 @@ import { parseApiError } from "../../utils/errors";
 import { formatDateTime, formatNumber, resolveTimeZone } from "../../utils/format";
 import { selectIsPlanner } from "../auth/authSlice";
 import { useGetLocationsQuery, useGetSkusQuery } from "../catalog/catalogApi";
-import { CreateReceiptDialog, EditReceiptDialog } from "./ReceiptDialogs";
+import { CreateReceiptDialog } from "./CreateReceiptDialog";
+import { EditReceiptDialog } from "./EditReceiptDialog";
+import { ReceiptFilters } from "./ReceiptFilters";
+import { ReceiptRowActions } from "./ReceiptRowActions";
 import {
   useCancelReceiptMutation,
   useGetReceiptsQuery,
@@ -22,6 +25,10 @@ import {
 
 export function ReceiptsTab() {
   const isPlanner = useSelector(selectIsPlanner);
+  const [params, setParams] = useSearchParams();
+  const linkedId = params.get("receipt_id");
+  const linkedCode = params.get("receipt");
+  const hasReceiptLink = linkedId !== null || linkedCode !== null;
   const [skuFilter, setSkuFilter] = useState("");
   const [locFilter, setLocFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<ReceiptStatus | "">("");
@@ -36,8 +43,8 @@ export function ReceiptsTab() {
   const { data: skus = [] } = useGetSkusQuery();
   const { data: locations = [] } = useGetLocationsQuery();
   const { data, isLoading, isError, error, refetch } = useGetReceiptsQuery({
-    sku_id: skuFilter ? Number(skuFilter) : undefined,
-    status: statusFilter || undefined,
+    sku_id: !hasReceiptLink && skuFilter ? Number(skuFilter) : undefined,
+    status: !hasReceiptLink && statusFilter ? statusFilter : undefined,
   });
 
   const [shipInTransit, { isLoading: shipping }] = useShipInTransitMutation();
@@ -50,8 +57,19 @@ export function ReceiptsTab() {
 
   const filtered = useMemo(() => {
     if (!data) return [];
+    if (linkedId !== null) return data.filter((r) => String(r.id) === linkedId);
+    if (linkedCode !== null) {
+      return data.filter((r) => r.receipt_code.toLowerCase() === linkedCode.trim().toLowerCase());
+    }
     return locFilter ? data.filter((r) => r.location_id === Number(locFilter)) : data;
-  }, [data, locFilter]);
+  }, [data, linkedCode, linkedId, locFilter]);
+
+  function clearReceiptLink() {
+    const next = new URLSearchParams(params);
+    next.delete("receipt_id");
+    next.delete("receipt");
+    setParams(next);
+  }
 
   const runAction = async (fn: () => Promise<unknown>) => {
     setActionError(null);
@@ -64,6 +82,16 @@ export function ReceiptsTab() {
       if (parsed.status === 409) refetch();
     }
   };
+
+  function markInTransit(receipt: Receipt) {
+    void runAction(() =>
+      shipInTransit({
+        id: receipt.id,
+        version: receipt.version,
+        idempotencyKey: getKey(),
+      }).unwrap(),
+    );
+  }
 
   const columns: Column<Receipt>[] = [
     { key: "code", header: "Receipt Code", render: (r) => r.receipt_code },
@@ -85,37 +113,16 @@ export function ReceiptsTab() {
           {
             key: "actions",
             header: "Actions",
-            render: (r: Receipt) => {
-              const active = r.status === "PLANNED" || r.status === "IN_TRANSIT";
-              return (
-                <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
-                  <button type="button" disabled={!active} onClick={() => setEditTarget(r)}>
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    disabled={r.status !== "PLANNED" || shipping}
-                    onClick={() =>
-                      runAction(() =>
-                        shipInTransit({
-                          id: r.id,
-                          version: r.version,
-                          idempotencyKey: getKey(),
-                        }).unwrap(),
-                      )
-                    }
-                  >
-                    Mark In Transit
-                  </button>
-                  <button type="button" disabled={!active} onClick={() => setConfirmReceive(r)}>
-                    Receive
-                  </button>
-                  <button type="button" disabled={!active} onClick={() => setConfirmCancel(r)}>
-                    Cancel
-                  </button>
-                </div>
-              );
-            },
+            render: (r: Receipt) => (
+              <ReceiptRowActions
+                receipt={r}
+                shipping={shipping}
+                onEdit={() => setEditTarget(r)}
+                onShip={() => markInTransit(r)}
+                onReceive={() => setConfirmReceive(r)}
+                onCancel={() => setConfirmCancel(r)}
+              />
+            ),
           },
         ]
       : []),
@@ -123,46 +130,26 @@ export function ReceiptsTab() {
 
   return (
     <div>
-      <FilterBar>
-        <FormField id="rec-sku" label="SKU">
-          <select id="rec-sku" value={skuFilter} onChange={(e) => setSkuFilter(e.target.value)}>
-            <option value="">All SKUs</option>
-            {skus.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.sku_code}
-              </option>
-            ))}
-          </select>
-        </FormField>
-        <FormField id="rec-loc" label="Location">
-          <select id="rec-loc" value={locFilter} onChange={(e) => setLocFilter(e.target.value)}>
-            <option value="">All Locations</option>
-            {locations.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.code}
-              </option>
-            ))}
-          </select>
-        </FormField>
-        <FormField id="rec-status" label="Status">
-          <select
-            id="rec-status"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as ReceiptStatus | "")}
-          >
-            <option value="">All</option>
-            <option value="PLANNED">PLANNED</option>
-            <option value="IN_TRANSIT">IN_TRANSIT</option>
-            <option value="RECEIVED">RECEIVED</option>
-            <option value="CANCELED">CANCELED</option>
-          </select>
-        </FormField>
-        {isPlanner && (
-          <button type="button" onClick={() => setCreateOpen(true)}>
-            + New Receipt
+      {hasReceiptLink && (
+        <div role="status">
+          Viewing a linked receipt.{" "}
+          <button type="button" onClick={clearReceiptLink}>
+            Show all receipts
           </button>
-        )}
-      </FilterBar>
+        </div>
+      )}
+      <ReceiptFilters
+        hasReceiptLink={hasReceiptLink}
+        skuFilter={skuFilter}
+        locFilter={locFilter}
+        statusFilter={statusFilter}
+        skus={skus}
+        locations={locations}
+        setSkuFilter={setSkuFilter}
+        setLocFilter={setLocFilter}
+        setStatusFilter={setStatusFilter}
+        onCreate={isPlanner ? () => setCreateOpen(true) : undefined}
+      />
 
       {actionError && (
         <p role="alert" style={{ color: "var(--status-danger-fg)", fontWeight: 600 }}>

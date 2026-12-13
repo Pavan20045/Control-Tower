@@ -1,0 +1,194 @@
+.dashboard {
+  --chart-critical: #b7393a;
+  --chart-high: #ae5c2b;
+  --chart-medium: #977124;
+  --chart-low: #597487;
+  --chart-stock: #356e87;
+  --chart-reserved: #94613e;
+  --chart-free: #387855;
+  display: grid;
+  gap: 1.2rem;
+  min-width: 0;
+}
+
+:global([data-theme="dark"]) .dashboard {
+  --chart-critical: #e46f72;
+  --chart-high: #e29369;
+  --chart-medium: #d2aa5e;
+  --chart-low: #8fa8be;
+  --chart-stock: #6ea9c8;
+  --chart-reserved: #c38b5d;
+  --chart-free: #72ac8b;
+}
+
+.dashboard h1,
+.dashboard h2,
+.dashboard h3,
+.dashboard p {
+  margin: 0;
+}
+
+.dashboard section > h2 {
+  margin-bottom: 0.5rem;
+}
+
+.hero,
+.sectionHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+}
+
+.hero {
+  padding: 1.2rem;
+  border: 1px solid var(--border-default);
+  border-radius: 0.75rem;
+  background: var(--bg-surface);
+}
+
+.kicker {
+  color: var(--accent-primary);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.hero h1 {
+  margin: 0.2rem 0 0.25rem;
+}
+
+.hero p:not(.kicker),
+.refresh span,
+.sectionHeading p,
+.muted {
+  color: var(--text-secondary);
+}
+
+.refresh,
+.riskCell,
+.tableStack,
+.issueText {
+  display: grid;
+  gap: 0.35rem;
+  justify-items: start;
+}
+
+.critical {
+  color: var(--chart-critical);
+}
+
+.riskCell strong {
+  font-size: 1.15rem;
+}
+
+.tableStack,
+.issueText {
+  min-width: 9rem;
+}
+
+.issueText {
+  min-width: 14rem;
+}
+
+.links,
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+}
+
+.pager {
+  justify-content: flex-end;
+}
+
+.panel,
+.kpi {
+  min-width: 0;
+  padding: 0.85rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: 0.65rem;
+}
+
+.panel {
+  display: grid;
+  align-content: start;
+  gap: 0.65rem;
+}
+
+.kpiGrid,
+.warehouseGrid,
+.chartGrid {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.kpiGrid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+}
+
+.kpi {
+  display: grid;
+  gap: 0.4rem;
+  align-content: start;
+}
+
+.kpi > span {
+  color: var(--text-secondary);
+}
+
+.kpi strong {
+  font-size: 1.45rem;
+}
+
+.warehouseGrid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  margin-top: 0.6rem;
+}
+
+.chartGrid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+}
+
+.warehouseStats {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.3rem 0.65rem;
+  margin: 0;
+}
+
+.warehouseStats dt {
+  color: var(--text-secondary);
+}
+
+.warehouseStats dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.quantities {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.dataScroll {
+  max-width: 100%;
+  margin-top: 0.45rem;
+  overflow: auto;
+}
+
+.detailTable {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.9rem;
+}
+
+.detailTable td,
+.detailTable th {
+  padding: 0.4rem 0.35rem;
+  border-bottom: 1px solid var(--border-default);
+}

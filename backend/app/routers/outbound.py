@@ -13,7 +13,8 @@ from app.schemas.outbound import (
     OutboundReadiness,
     OutboundShipmentHistory,
 )
-from app.services.outbound import get_outbound_queue, get_outbound_shipments
+from app.services.outbound import get_outbound_queue
+from app.services.outbound_history import get_outbound_shipments
 
 router = APIRouter(prefix="/outbound", tags=["outbound"])
 

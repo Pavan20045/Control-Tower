@@ -15,10 +15,11 @@ import {
 import styles from "./ReviewerGate.module.css";
 
 type Props = {
+  onVerifiedSignIn?: (role: Role) => void;
   children: (onSignOut?: () => void, onSignIn?: () => void) => ReactNode;
 };
 
-export function ReviewerGate({ children }: Props) {
+export function ReviewerGate({ children, onVerifiedSignIn }: Props) {
   const dispatch = useDispatch();
   const role = useSelector(selectRole);
   const signedIn = role !== "guest";
@@ -74,6 +75,7 @@ export function ReviewerGate({ children }: Props) {
       }
       setSession(verified);
       setPrompt(false);
+      onVerifiedSignIn?.(verified);
     } catch {
       setError(
         "Could not verify your session. Please try again and make sure cookies are enabled.",
@@ -116,7 +118,10 @@ export function ReviewerGate({ children }: Props) {
       </Fragment>
       <Dialog open={prompt} title="Reviewer sign-in" onClose={closePrompt}>
         <div className={styles.card}>
-          <p>Use your Planner or Support credential. You can browse the demo without signing in.</p>
+          <p>
+            Use your Planner, Support, or Supervisor credential. You can browse the demo without
+            signing in.
+          </p>
           <form onSubmit={verify}>
             <label htmlFor="reviewer-credential">Reviewer credential</label>
             <input

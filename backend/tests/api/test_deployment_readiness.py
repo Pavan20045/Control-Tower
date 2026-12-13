@@ -155,7 +155,9 @@ def test_reviewer_session_refresh_and_logout(
         assert client.post("/api/v1/inventory/adjust", headers=unsafe_headers).status_code == 403
         assert client.delete("/api/v1/reviewer-session", headers=unsafe_headers).status_code == 403
     if role == "support":
-        assert client.post("/api/v1/inventory/adjust", headers={"Origin": ORIGIN}).status_code == 403
+        assert (
+            client.post("/api/v1/inventory/adjust", headers={"Origin": ORIGIN}).status_code == 403
+        )
 
     logout = client.delete("/api/v1/reviewer-session", headers={"Origin": ORIGIN})
     assert logout.status_code == 204

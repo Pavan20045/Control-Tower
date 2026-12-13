@@ -510,6 +510,7 @@ export function AuditLogPage() {
               <option value="">All</option>
               <option value="planner">planner</option>
               <option value="support">support</option>
+              <option value="supervisor">supervisor</option>
             </select>
           </FormField>
           <FormField label="Sort" id="audit-sort">

@@ -16,6 +16,7 @@ class Role(str, Enum):
 
     PLANNER = "planner"
     SUPPORT = "support"
+    SUPERVISOR = "supervisor"
     GUEST = "guest"
 
 
@@ -52,6 +53,7 @@ def get_bearer_user(authorization: str | None = Header(default=None)) -> User:
         for secret, role in (
             (settings.demo_planner_token, Role.PLANNER),
             (settings.demo_support_token, Role.SUPPORT),
+            (settings.demo_supervisor_token, Role.SUPERVISOR),
         ):
             if secret is not None and compare_digest(
                 supplied, secret.get_secret_value().encode("ascii")
@@ -66,16 +68,20 @@ def require_reviewer_origin(request: Request) -> None:
         raise ForbiddenError("Untrusted reviewer session origin")
 
 
+_AUTHENTICATED_ROLES = {Role.PLANNER.value, Role.SUPPORT.value, Role.SUPERVISOR.value}
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
 def get_current_user(request: Request, authorization: str | None = Header(default=None)) -> User:
     if authorization is not None:
         return get_bearer_user(authorization)
     key = request.cookies.get(SESSION_COOKIE)
     if key is not None and not settings.local_demo:
-        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        if request.method not in _SAFE_METHODS:
             require_reviewer_origin(request)
         sessions: ReviewerSessions = request.app.state.reviewer_sessions
         role = sessions.get_role(key)
-        if role in {Role.PLANNER.value, Role.SUPPORT.value}:
+        if role in _AUTHENTICATED_ROLES:
             return User(username=f"{role}@reviewer.local", role=Role(role))
         raise UnauthorizedError("Reviewer session expired")
     return get_bearer_user(None)
@@ -93,15 +99,27 @@ def get_demo_reader(request: Request, authorization: str | None = Header(default
     return get_current_user(request, authorization)
 
 
+def has_planner_access(role: Role) -> bool:
+    """Supervisors inherit Planner permissions without losing their identity."""
+    return role in {Role.PLANNER, Role.SUPERVISOR}
+
+
 def require_planner(user: Annotated[User, Depends(get_current_user)]) -> User:
-    """Ensure the authenticated user has the planner role."""
-    if user.role != Role.PLANNER:
+    """Ensure the authenticated user has Planner permissions."""
+    if not has_planner_access(user.role):
         raise ForbiddenError("Planner role required for this operation")
     return user
 
 
+def require_supervisor(user: Annotated[User, Depends(get_current_user)]) -> User:
+    """Restrict supervision-only metrics to an authenticated Supervisor."""
+    if user.role != Role.SUPERVISOR:
+        raise ForbiddenError("Supervisor role required for this operation")
+    return user
+
+
 def require_communication_writer(user: Annotated[User, Depends(get_current_user)]) -> User:
-    """Support can save locally; shared hosted communication history is Planner-write only."""
-    if not settings.local_demo and user.role != Role.PLANNER:
+    """Support can save locally; hosted writes need Planner permissions."""
+    if not settings.local_demo and not has_planner_access(user.role):
         raise ForbiddenError("Planner role required to save hosted communications")
     return user

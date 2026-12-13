@@ -5,6 +5,7 @@ from typing import Any
 
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import BadRequestError, UnprocessableError
@@ -22,6 +23,13 @@ def compute_request_hash(payload: BaseModel | dict[str, Any] | None) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def scope_idempotency_key(actor: str, key: str | None) -> str | None:
+    """Scope a request key to its authenticated actor without storing either value."""
+    if not key or not key.strip():
+        return None
+    return hashlib.sha256(f"{actor}:{key.strip()}".encode()).hexdigest()
+
+
 def run_idempotent(
     db: Session,
     idempotency_key: str | None,
@@ -29,6 +37,8 @@ def run_idempotent(
     payload: BaseModel | dict[str, Any] | None,
     status_code: int,
     action: Callable[[], dict[str, Any]],
+    *,
+    reserve_before_action: bool = False,
 ) -> JSONResponse:
     """Execute an action idempotently within the current DB transaction."""
     if not idempotency_key or not idempotency_key.strip():
@@ -43,6 +53,34 @@ def run_idempotent(
         if existing.request_hash != req_hash:
             raise UnprocessableError("Idempotency-Key reused with a different request payload")
         return JSONResponse(status_code=existing.status_code, content=existing.response_body)
+
+    # Reserve an uncommitted unique record before a costly external call. The race
+    # loser sees and replays the winning result after the winner commits.
+    if reserve_before_action:
+        try:
+            with db.begin_nested():
+                reserved = repo.create(
+                    key=key,
+                    endpoint=endpoint,
+                    request_hash=req_hash,
+                    status_code=status_code,
+                    response_body={},
+                )
+                db.flush()
+        except IntegrityError:
+            # Start a fresh read so this also works with MySQL repeatable-read.
+            db.rollback()
+            winner = repo.get(key, endpoint)
+            if winner is None:
+                raise
+            if winner.request_hash != req_hash:
+                raise UnprocessableError(
+                    "Idempotency-Key reused with a different request payload"
+                ) from None
+            return JSONResponse(status_code=winner.status_code, content=winner.response_body)
+        reserved.response_body = action()
+        db.commit()
+        return JSONResponse(status_code=status_code, content=reserved.response_body)
 
     response_body = action()
     repo.create(

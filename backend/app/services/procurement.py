@@ -14,6 +14,7 @@ from app.models.procurement import (
     SupplierSku,
 )
 from app.models.supply import ReceiptStatus
+from app.repositories.supply import lock_skus
 from app.schemas.procurement import (
     PurchaseOrderCreate,
     SupplierCreate,
@@ -62,7 +63,12 @@ class ProcurementService:
         return sup
 
     def update_supplier(self, supplier_id: int, data: SupplierUpdate, user: User) -> Supplier:
-        sup = self.db.get(Supplier, supplier_id)
+        sup = self.db.scalar(
+            select(Supplier)
+            .where(Supplier.id == supplier_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         if not sup:
             raise NotFoundError(f"Supplier {supplier_id} not found")
         if sup.version != data.version:
@@ -161,13 +167,7 @@ class ProcurementService:
         confirmed_qty: int | None = None,
         expected_arrival_time: datetime | None = None,
     ) -> PurchaseOrder:
-        po = self.db.scalar(
-            select(PurchaseOrder)
-            .where(PurchaseOrder.id == po_id)
-            .options(selectinload(PurchaseOrder.lines))
-        )
-        if not po:
-            raise NotFoundError(f"Purchase order {po_id} not found")
+        po = self._lock_po_for_transition(po_id, target)
         if po.version != version:
             raise ConflictError("Purchase order version conflict", {"current_version": po.version})
 
@@ -183,42 +183,13 @@ class ProcurementService:
             if not reason or not reason.strip():
                 raise HTTPException(status_code=422, detail="Confirmation reason is required")
             po.status = PurchaseOrderStatus.SUPPLIER_CONFIRMED
-            supply_svc = SupplyService(self.db)
-            for idx, ln in enumerate(po.lines, start=1):
-                if confirmed_qty is not None:
-                    ln.ordered_qty = confirmed_qty
-                if expected_arrival_time is not None:
-                    ln.expected_arrival_time = expected_arrival_time
-                if ln.receipt_id is None:
-                    rec = supply_svc.create_receipt(
-                        ReceiptCreate(
-                            receipt_code=f"{po.po_number}-L{idx}",
-                            sku_id=ln.sku_id,
-                            location_id=ln.location_id,
-                            quantity=ln.ordered_qty,
-                            expected_arrival_time=ln.expected_arrival_time,
-                        ),
-                        user,
-                    )
-                    ln.receipt_id = rec.id
+            self._confirm_receipts(po, confirmed_qty, expected_arrival_time, user)
         elif target == PurchaseOrderStatus.CANCELED and prev not in (
             PurchaseOrderStatus.RECEIVED,
             PurchaseOrderStatus.CANCELED,
         ):
             po.status = PurchaseOrderStatus.CANCELED
-            supply_svc = SupplyService(self.db)
-            for ln in po.lines:
-                if ln.receipt_id is not None:
-                    rec = supply_svc.get_receipt(ln.receipt_id)
-                    if rec.status in (ReceiptStatus.PLANNED, ReceiptStatus.IN_TRANSIT):
-                        supply_svc.cancel_receipt(
-                            rec.id,
-                            ReceiptTransitionRequest(
-                                version=rec.version,
-                                reason=reason or f"PO {po.po_number} canceled",
-                            ),
-                            user,
-                        )
+            self._cancel_receipts(po, reason, user)
         else:
             raise ConflictError(f"Cannot transition PO from {prev.value} to {target.value}")
 
@@ -235,3 +206,67 @@ class ProcurementService:
             reason=reason,
         )
         return po
+
+    def _lock_po_for_transition(self, po_id: int, target: PurchaseOrderStatus) -> PurchaseOrder:
+        if target in (PurchaseOrderStatus.SUPPLIER_CONFIRMED, PurchaseOrderStatus.CANCELED):
+            # PO line SKUs are immutable after creation. Match receipt/inventory writers:
+            # acquire the full SKU set in sorted order before locking PO/receipt rows.
+            sku_ids = list(
+                self.db.scalars(
+                    select(PurchaseOrderLine.sku_id).where(
+                        PurchaseOrderLine.purchase_order_id == po_id
+                    )
+                )
+            )
+            lock_skus(self.db, sku_ids)
+        po = self.db.scalar(
+            select(PurchaseOrder)
+            .where(PurchaseOrder.id == po_id)
+            .options(selectinload(PurchaseOrder.lines))
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if not po:
+            raise NotFoundError(f"Purchase order {po_id} not found")
+        return po
+
+    def _confirm_receipts(
+        self,
+        po: PurchaseOrder,
+        confirmed_qty: int | None,
+        expected_arrival_time: datetime | None,
+        user: User,
+    ) -> None:
+        supply_svc = SupplyService(self.db)
+        for idx, ln in enumerate(po.lines, start=1):
+            if confirmed_qty is not None:
+                ln.ordered_qty = confirmed_qty
+            if expected_arrival_time is not None:
+                ln.expected_arrival_time = expected_arrival_time
+            if ln.receipt_id is None:
+                rec = supply_svc.create_receipt(
+                    ReceiptCreate(
+                        receipt_code=f"{po.po_number}-L{idx}",
+                        sku_id=ln.sku_id,
+                        location_id=ln.location_id,
+                        quantity=ln.ordered_qty,
+                        expected_arrival_time=ln.expected_arrival_time,
+                    ),
+                    user,
+                )
+                ln.receipt_id = rec.id
+
+    def _cancel_receipts(self, po: PurchaseOrder, reason: str | None, user: User) -> None:
+        supply_svc = SupplyService(self.db)
+        for ln in po.lines:
+            if ln.receipt_id is not None:
+                rec = supply_svc.get_receipt(ln.receipt_id)
+                if rec.status in (ReceiptStatus.PLANNED, ReceiptStatus.IN_TRANSIT):
+                    supply_svc.cancel_receipt(
+                        rec.id,
+                        ReceiptTransitionRequest(
+                            version=rec.version,
+                            reason=reason or f"PO {po.po_number} canceled",
+                        ),
+                        user,
+                    )

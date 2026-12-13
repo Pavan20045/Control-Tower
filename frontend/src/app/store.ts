@@ -1,13 +1,24 @@
-import { configureStore } from "@reduxjs/toolkit";
+import { configureStore, createListenerMiddleware } from "@reduxjs/toolkit";
 import { baseApi } from "./baseApi";
-import { authReducer } from "../features/auth/authSlice";
+import { authReducer, setRole } from "../features/auth/authSlice";
+
+const roleChanges = createListenerMiddleware<{ auth: ReturnType<typeof authReducer> }>();
+roleChanges.startListening({
+  actionCreator: setRole,
+  effect: (_action, api) => {
+    if (api.getOriginalState().auth.role !== api.getState().auth.role) {
+      api.dispatch(baseApi.util.resetApiState());
+    }
+  },
+});
 
 export const store = configureStore({
   reducer: {
     auth: authReducer,
     [baseApi.reducerPath]: baseApi.reducer,
   },
-  middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(baseApi.middleware),
+  middleware: (getDefaultMiddleware) =>
+    getDefaultMiddleware().prepend(roleChanges.middleware).concat(baseApi.middleware),
 });
 
 export type RootState = ReturnType<typeof store.getState>;

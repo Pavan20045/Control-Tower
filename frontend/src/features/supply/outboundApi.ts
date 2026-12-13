@@ -81,7 +81,7 @@ export interface CommonOutboundFilters {
   page?: number;
 }
 
-const outboundApi = baseApi.injectEndpoints({
+export const outboundApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
     getOutbound: build.query<
       Page & { summary: OutboundSummary; orders: OutboundOrder[] },

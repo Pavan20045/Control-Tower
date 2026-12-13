@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.provider import extract_json_object, get_ai_provider
 from app.ai.resilience import call_with_retry
+from app.ai.summary_prompts import PROMPT_VERSION
 from app.core.auth import User
 from app.core.clock import now_utc
 from app.core.config import settings
@@ -24,7 +25,7 @@ from app.services.ai_preview import (
     run_preview_savepoint,
     snapshot_versions_and_plans,
 )
-from app.services.ai_summary import PROMPT_VERSION, ai_breaker, ai_limiter
+from app.services.ai_summary import ai_breaker, ai_limiter
 
 PLANNER_SYSTEM_PROMPT = (
     "You convert a supply chain planner's note into JSON actions. "

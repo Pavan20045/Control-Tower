@@ -23,7 +23,7 @@ async function readRole(response: Response): Promise<Role> {
   if (response.status === 401) return "guest";
   if (!response.ok) throw new Error("Reviewer verification failed");
   const { role } = await response.json();
-  if (role !== "support" && role !== "planner" && role !== "guest") {
+  if (role !== "support" && role !== "planner" && role !== "supervisor" && role !== "guest") {
     throw new Error("Invalid reviewer role");
   }
   return role;

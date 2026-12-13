@@ -1,9 +1,9 @@
 import { readOrderReference } from "../features/orders/orderPaths";
 import { useEffect, useState, type ReactNode } from "react";
-import { useDispatch, useSelector } from "react-redux";
+import { useSelector } from "react-redux";
 import { NavLink, useLocation } from "react-router-dom";
-import { selectRole, setRole } from "../features/auth/authSlice";
-import type { Role } from "../types/api";
+import { selectRole } from "../features/auth/authSlice";
+import { ReviewerProfile } from "./ReviewerProfile";
 import styles from "./AppShell.module.css";
 
 const NAV_GROUPS = [
@@ -44,9 +44,18 @@ export function AppShell({
   onReviewerSignIn?: () => void;
 }) {
   const role = useSelector(selectRole);
-  const dispatch = useDispatch();
+  const groups =
+    role === "supervisor"
+      ? NAV_GROUPS.map((group) => ({
+          ...group,
+          items: group.items.map((item) =>
+            item.to === "/dashboard"
+              ? { ...item, to: "/supervisor", label: "Supervisor Dashboard" }
+              : item,
+          ),
+        }))
+      : NAV_GROUPS;
   const location = useLocation();
-  const [roleMenuOpen, setRoleMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(
     () => localStorage.getItem("ct_sidebar_collapsed") === "true",
   );
@@ -140,7 +149,7 @@ export function AppShell({
           </button>
         </div>
 
-        {NAV_GROUPS.map((group) => (
+        {groups.map((group) => (
           <nav key={group.label} className={styles.navGroup} aria-label={group.label}>
             {!collapsed && <div className={styles.groupLabel}>{group.label}</div>}
             {group.items.map((item) => (
@@ -177,6 +186,7 @@ export function AppShell({
                 const segs = location.pathname.split("/").filter(Boolean);
                 const rootMap: Record<string, [string, string]> = {
                   dashboard: ["Workspace", "Dashboard"],
+                  supervisor: ["Workspace", "Supervisor Dashboard"],
                   orders: ["Workspace", "Orders"],
                   supply: ["Workspace", "Supply Management"],
                   procurement: ["Workspace", "Procurement"],
@@ -245,73 +255,11 @@ export function AppShell({
                 </svg>
               )}
             </button>
-            {onReviewerSignIn ? (
-              <div className={styles.profileWrap}>
-                <span>Read-only demo</span>
-                <button type="button" className={styles.profileBtn} onClick={onReviewerSignIn}>
-                  Reviewer sign-in
-                </button>
-              </div>
-            ) : onReviewerSignOut ? (
-              <div className={styles.profileWrap}>
-                <span>{role === "planner" ? "Planner" : "Support"}</span>{" "}
-                <button type="button" className={styles.profileBtn} onClick={onReviewerSignOut}>
-                  Sign out
-                </button>
-              </div>
-            ) : (
-              <div className={styles.profileWrap}>
-                <button
-                  type="button"
-                  className={styles.profileBtn}
-                  aria-label="Role switcher"
-                  aria-expanded={roleMenuOpen}
-                  onClick={() => setRoleMenuOpen((o) => !o)}
-                >
-                  <span className={styles.avatar}>{role === "planner" ? "P" : "S"}</span>
-                  <span>
-                    <div style={{ fontSize: "0.86rem", fontWeight: 600 }}>
-                      {role === "planner" ? "Planner" : "Support"}
-                    </div>
-                    <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>
-                      {role === "planner" ? "Full access" : "Read-only"}
-                    </div>
-                  </span>
-                  <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>▾</span>
-                </button>
-                {roleMenuOpen && (
-                  <div className={styles.profileMenu}>
-                    <div className={styles.profileMenuLabel}>SWITCH ROLE</div>
-                    {(
-                      [
-                        ["planner", "Planner", "Full operational access"],
-                        ["support", "Support", "Restricted operational access"],
-                      ] as [Role, string, string][]
-                    ).map(([val, label, desc]) => (
-                      <button
-                        key={val}
-                        type="button"
-                        className={`${styles.profileOption} ${
-                          role === val ? styles.profileOptionActive : ""
-                        }`}
-                        onClick={() => {
-                          dispatch(setRole(val));
-                          setRoleMenuOpen(false);
-                        }}
-                      >
-                        <span>
-                          <div style={{ fontWeight: 600, fontSize: "0.86rem" }}>{label}</div>
-                          <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                            {desc}
-                          </div>
-                        </span>
-                        {role === val && <span>✓</span>}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
+            <ReviewerProfile
+              role={role}
+              onReviewerSignIn={onReviewerSignIn}
+              onReviewerSignOut={onReviewerSignOut}
+            />
           </div>
         </header>
         <main className={styles.content}>{children}</main>

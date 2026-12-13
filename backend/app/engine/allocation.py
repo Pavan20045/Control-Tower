@@ -61,14 +61,23 @@ def build_sku_buckets(
     return buckets
 
 
+def active_demand_sort_key(
+    priority: str, confirmed_at: datetime | None, order_number: str, line_id: int
+) -> tuple[int, int, datetime, str, int]:
+    """Order active demand consistently for allocation and physical readiness."""
+    return (
+        _PRIORITY_RANK.get(priority, 99),
+        1 if confirmed_at is None else 0,
+        confirmed_at or datetime.max,
+        order_number,
+        line_id,
+    )
+
+
 def _demand_sort_key(line: OrderLineInput) -> tuple[int, int, int, datetime, str, int]:
     return (
         1 if line.is_draft else 0,
-        _PRIORITY_RANK.get(line.priority, 99),
-        1 if line.confirmed_at is None else 0,
-        line.confirmed_at or datetime.max,
-        line.order_number,
-        line.line_id,
+        *active_demand_sort_key(line.priority, line.confirmed_at, line.order_number, line.line_id),
     )
 
 

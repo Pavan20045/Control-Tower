@@ -1,4 +1,5 @@
 import { baseApi } from "../../app/baseApi";
+import { supplyPlanningTags } from "../../app/planningCacheTags";
 import type { AiProposal } from "../../types/api";
 
 export const aiApi = baseApi.injectEndpoints({
@@ -37,16 +38,7 @@ export const aiApi = baseApi.injectEndpoints({
         headers: { "Idempotency-Key": idempotencyKey },
         body: { action_indices, preview_hash },
       }),
-      invalidatesTags: [
-        "orders",
-        "order",
-        "exceptions",
-        "receipts",
-        "inventory",
-        "atp",
-        "timeline",
-        "audit",
-      ],
+      invalidatesTags: supplyPlanningTags,
     }),
     rejectProposal: builder.mutation<AiProposal, { id: number; idempotencyKey: string }>({
       query: ({ id, idempotencyKey }) => ({

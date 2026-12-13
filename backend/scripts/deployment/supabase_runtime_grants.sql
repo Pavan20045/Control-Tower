@@ -20,3 +20,10 @@ GRANT INSERT ON deepfabric.sku_locks, deepfabric.inventory_transactions, deepfab
 GRANT UPDATE (sku_id) ON deepfabric.sku_locks TO deepfabric_runtime;
 GRANT INSERT, DELETE ON deepfabric.allocations, deepfabric.line_plans TO deepfabric_runtime;
 GRANT DELETE ON deepfabric.supplier_skus TO deepfabric_runtime;
+
+-- Supervisor reports are append-only and not part of the general AI history.
+-- PostgreSQL INSERT ... RETURNING requires SELECT on the returned columns.
+GRANT INSERT ON deepfabric.supervisor_report_audit TO deepfabric_runtime;
+GRANT SELECT (id, created_at) ON deepfabric.supervisor_report_audit TO deepfabric_runtime;
+-- Reserving an idempotency key before calling the provider finalizes only its response.
+GRANT UPDATE (response_body) ON deepfabric.idempotency_keys TO deepfabric_runtime;

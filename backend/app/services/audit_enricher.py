@@ -91,7 +91,7 @@ def enrich_audit_logs(db: Session, rows: list[AuditLog]) -> list[dict[str, Any]]
             link = _order_link(label)
         elif r.entity_type == "receipt" and r.entity_id in receipts:
             label = receipts[r.entity_id].receipt_code
-            link = f"/supply?tab=receipts&receipt={label}"
+            link = "/supply?" + urlencode({"tab": "receipts", "receipt": label})
         elif r.entity_type == "sku" and r.entity_id in skus:
             s = skus[r.entity_id]
             label = f"{s.sku_code} — {s.name}"

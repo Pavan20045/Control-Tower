@@ -1,4 +1,5 @@
 import { baseApi } from "../../app/baseApi";
+import { demandPlanningTags, inventoryPlanningTags } from "../../app/planningCacheTags";
 import type { OrderDetail, OrderListResponse, Priority, ReassignPreview } from "../../types/api";
 
 export interface OrdersQueryParams {
@@ -22,9 +23,6 @@ export interface CreateOrderBody {
   preferred_location_id: number | null;
   lines: { sku_id: number; requested_qty: number; preferred_location_id: number | null }[];
 }
-
-const shipmentTags = (id: number) =>
-  ["orders", { type: "order", id }, "inventory", "exceptions", "atp", "timeline", "audit"] as const;
 
 export const ordersApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
@@ -57,11 +55,11 @@ export const ordersApi = baseApi.injectEndpoints({
         body,
         headers: { "Idempotency-Key": idempotencyKey },
       }),
-      invalidatesTags: ["orders"],
+      invalidatesTags: ["orders", "audit"],
     }),
     updateOrder: builder.mutation<OrderDetail, { id: number; body: Record<string, unknown> }>({
       query: ({ id, body }) => ({ url: `/orders/${id}`, method: "PATCH", body }),
-      invalidatesTags: (_r, _e, { id }) => ["orders", { type: "order", id }, "exceptions"],
+      invalidatesTags: demandPlanningTags,
     }),
     confirmOrder: builder.mutation<
       OrderDetail,
@@ -73,14 +71,7 @@ export const ordersApi = baseApi.injectEndpoints({
         body: { version },
         headers: { "Idempotency-Key": idempotencyKey },
       }),
-      invalidatesTags: (_r, _e, { id }) => [
-        "orders",
-        { type: "order", id },
-        "exceptions",
-        "atp",
-        "timeline",
-        "audit",
-      ],
+      invalidatesTags: demandPlanningTags,
     }),
     releaseOrder: builder.mutation<
       OrderDetail,
@@ -104,7 +95,7 @@ export const ordersApi = baseApi.injectEndpoints({
         body: { version },
         headers: { "Idempotency-Key": idempotencyKey },
       }),
-      invalidatesTags: (_r, _e, { id }) => shipmentTags(id),
+      invalidatesTags: inventoryPlanningTags,
     }),
     cancelOrder: builder.mutation<
       OrderDetail,
@@ -116,14 +107,7 @@ export const ordersApi = baseApi.injectEndpoints({
         body: { version, reason },
         headers: { "Idempotency-Key": idempotencyKey },
       }),
-      invalidatesTags: (_r, _e, { id }) => [
-        "orders",
-        { type: "order", id },
-        "exceptions",
-        "atp",
-        "timeline",
-        "audit",
-      ],
+      invalidatesTags: demandPlanningTags,
     }),
     splitShipment: builder.mutation<
       Record<string, unknown>,
@@ -135,7 +119,7 @@ export const ordersApi = baseApi.injectEndpoints({
         body,
         headers: { "Idempotency-Key": idempotencyKey },
       }),
-      invalidatesTags: (_r, _e, { order_id }) => shipmentTags(order_id),
+      invalidatesTags: inventoryPlanningTags,
     }),
     reassignLocation: builder.mutation<
       { before: Record<string, unknown>; after: Record<string, unknown> },
@@ -154,14 +138,7 @@ export const ordersApi = baseApi.injectEndpoints({
         body,
         headers: { "Idempotency-Key": idempotencyKey },
       }),
-      invalidatesTags: (_r, _e, { order_id }) => [
-        "orders",
-        { type: "order", id: order_id },
-        "exceptions",
-        "atp",
-        "timeline",
-        "audit",
-      ],
+      invalidatesTags: demandPlanningTags,
     }),
     overridePromisedDate: builder.mutation<
       Record<string, unknown>,
@@ -206,14 +183,7 @@ export const ordersApi = baseApi.injectEndpoints({
         body,
         headers: { "Idempotency-Key": idempotencyKey },
       }),
-      invalidatesTags: (_r, _e, { orderId }) => [
-        "orders",
-        { type: "order", id: orderId },
-        "exceptions",
-        "atp",
-        "timeline",
-        "audit",
-      ],
+      invalidatesTags: demandPlanningTags,
     }),
     updateOrderLine: builder.mutation<
       OrderDetail,
@@ -224,14 +194,7 @@ export const ordersApi = baseApi.injectEndpoints({
         method: "PATCH",
         body,
       }),
-      invalidatesTags: (_r, _e, { orderId }) => [
-        "orders",
-        { type: "order", id: orderId },
-        "exceptions",
-        "atp",
-        "timeline",
-        "audit",
-      ],
+      invalidatesTags: demandPlanningTags,
     }),
     deleteOrderLine: builder.mutation<
       OrderDetail,
@@ -241,14 +204,7 @@ export const ordersApi = baseApi.injectEndpoints({
         url: `/orders/${orderId}/lines/${lineId}?version=${version}`,
         method: "DELETE",
       }),
-      invalidatesTags: (_r, _e, { orderId }) => [
-        "orders",
-        { type: "order", id: orderId },
-        "exceptions",
-        "atp",
-        "timeline",
-        "audit",
-      ],
+      invalidatesTags: demandPlanningTags,
     }),
     getReassignPreview: builder.query<
       ReassignPreview,
@@ -282,12 +238,13 @@ export const ordersApi = baseApi.injectEndpoints({
     }),
     saveOrderCommunication: builder.mutation<
       { id: number; order_id: number; message: string; created_by: string; created_at: string },
-      { orderId: number; message: string }
+      { orderId: number; message: string; idempotencyKey: string }
     >({
-      query: ({ orderId, message }) => ({
+      query: ({ orderId, message, idempotencyKey }) => ({
         url: `/orders/${orderId}/communications`,
         method: "POST",
         body: { message },
+        headers: { "Idempotency-Key": idempotencyKey },
       }),
       invalidatesTags: (_r, _e, { orderId }) => [{ type: "order", id: orderId }, "audit"],
     }),

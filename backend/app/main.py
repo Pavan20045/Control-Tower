@@ -13,10 +13,13 @@ from app.routers import (
     exceptions,
     health,
     locations,
+    order_communications,
+    order_lines,
     orders,
     outbound,
     procurement,
     skus,
+    supervisor,
     supply,
 )
 
@@ -58,7 +61,10 @@ def create_app(config: Settings = settings) -> FastAPI:
         supply.router,
         procurement.router,
         orders.router,
+        order_lines.router,
+        order_communications.router,
         outbound.router,
+        supervisor.router,
         exceptions.router,
         ai.router,
     ):

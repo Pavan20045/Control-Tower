@@ -1,6 +1,9 @@
-import { lazy, Suspense } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { lazy, Suspense, useEffect, useRef } from "react";
+import { useSelector } from "react-redux";
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
+import { selectRole } from "./features/auth/authSlice";
+import { SignInNotice } from "./features/auth/ReviewerAccess";
 import { ReviewerGate } from "./features/auth/ReviewerGate";
 
 const OrdersListPage = lazy(() =>
@@ -38,14 +41,62 @@ const ProcurementPage = lazy(() =>
   import("./pages/ProcurementPage").then((m) => ({ default: m.ProcurementPage })),
 );
 
-export function App() {
+const SupervisorDashboardPage = lazy(() =>
+  import("./features/supervisor/SupervisorDashboardPage").then((m) => ({
+    default: m.SupervisorDashboardPage,
+  })),
+);
+
+function SupervisorRoute() {
+  const role = useSelector(selectRole);
+  if (role === "supervisor") return <SupervisorDashboardPage />;
   return (
-    <ReviewerGate>
+    <section aria-labelledby="supervisor-access-heading">
+      <h1 id="supervisor-access-heading">Supervisor Dashboard</h1>
+      {role === "guest" ? (
+        <SignInNotice>
+          Sign in with a Supervisor credential to view operational analytics.
+        </SignInNotice>
+      ) : (
+        <p>
+          This dashboard is limited to the Supervisor role.{" "}
+          <Link to="/dashboard">View the general dashboard</Link>.
+        </p>
+      )}
+    </section>
+  );
+}
+
+export function App() {
+  const navigate = useNavigate();
+  const role = useSelector(selectRole);
+  const { pathname } = useLocation();
+  const initialHome = useRef(pathname === "/");
+
+  useEffect(() => {
+    // The public landing redirects immediately. When an existing Supervisor cookie
+    // resolves after that transition, still take them to their home, not from a deep link.
+    if (!initialHome.current || role !== "supervisor") return;
+    initialHome.current = false;
+    if (pathname === "/" || pathname === "/orders") navigate("/supervisor", { replace: true });
+  }, [navigate, pathname, role]);
+  return (
+    <ReviewerGate
+      onVerifiedSignIn={(verified) => {
+        if (verified === "supervisor") navigate("/supervisor", { replace: true });
+      }}
+    >
       {(onReviewerSignOut, onReviewerSignIn) => (
         <AppShell onReviewerSignOut={onReviewerSignOut} onReviewerSignIn={onReviewerSignIn}>
           <Suspense fallback={<p>Loading page...</p>}>
             <Routes>
-              <Route path="/" element={<Navigate to="/orders" replace />} />
+              <Route
+                path="/"
+                element={
+                  <Navigate to={role === "supervisor" ? "/supervisor" : "/orders"} replace />
+                }
+              />
+              <Route path="/supervisor" element={<SupervisorRoute />} />
               <Route path="/orders" element={<OrdersListPage />} />
               <Route path="/orders/:orderReference" element={<OrderDetailPage />} />
               <Route path="/supply" element={<SupplyPage />} />

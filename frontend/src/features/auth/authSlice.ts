@@ -25,9 +25,16 @@ const authSlice = createSlice({
 export const { setRole, setVerifiedRole } = authSlice.actions;
 export const authReducer = authSlice.reducer;
 export const selectRole = (state: { auth: AuthState }): Role => state.auth.role;
+/** Capabilities are inherited without relabeling the authenticated actor. */
+export const hasPlannerAccess = (role: Role): boolean =>
+  role === "planner" || role === "supervisor";
+
 export const selectIsPlanner = (state: { auth: AuthState }): boolean =>
-  state.auth.role === "planner";
+  hasPlannerAccess(state.auth.role);
 
 export const selectIsGuest = (state: { auth: AuthState }): boolean => state.auth.role === "guest";
+
+export const selectIsSupervisor = (state: { auth: AuthState }): boolean =>
+  state.auth.role === "supervisor";
 
 export const selectCanUseAi = (state: { auth: AuthState }): boolean => state.auth.role !== "guest";

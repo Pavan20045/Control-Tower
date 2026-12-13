@@ -293,3 +293,42 @@ describe("ReceiptsTab status actions and states", () => {
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 });
+
+describe("Receipt links shared by Dashboard, Audit and reports", () => {
+  it("opens the exact receipt and allows returning to the full list", async () => {
+    const fixture = (id: number, receipt_code: string) => ({
+      id,
+      receipt_code,
+      sku_id: 1,
+      location_id: 1,
+      quantity: 10,
+      status: "PLANNED",
+      version: 1,
+      expected_arrival_time: "2026-12-20T10:00:00",
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+        const endpoint = input instanceof Request ? input.url : String(input);
+        return Response.json(
+          endpoint.includes("/receipts") ? [fixture(1, "R-OTHER"), fixture(2, "R-LINKED")] : [],
+        );
+      }),
+    );
+    try {
+      render(
+        <Provider store={store}>
+          <MemoryRouter initialEntries={["/supply?tab=receipts&receipt_id=2"]}>
+            <SupplyPage />
+          </MemoryRouter>
+        </Provider>,
+      );
+      expect(await screen.findByText("R-LINKED", undefined, { timeout: 8000 })).toBeInTheDocument();
+      expect(screen.queryByText("R-OTHER")).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Show all receipts" }));
+      expect(await screen.findByText("R-OTHER")).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

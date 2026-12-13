@@ -9,6 +9,7 @@ const apiFetch = fetchBaseQuery({
   prepareHeaders: (headers, { getState }) => {
     if (import.meta.env.DEV) {
       const state = getState() as { auth: { role: Role } };
+      if (state.auth.role === "supervisor") return headers;
       const token = state.auth.role === "planner" ? "planner-token" : "support-token";
       headers.set("Authorization", `Bearer ${token}`);
     }

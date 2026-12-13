@@ -34,6 +34,7 @@ def list_exceptions(
     status: str = Query(default="open", pattern="^(open|resolved|all)$"),
     type: ExceptionType | None = None,
     priority: Priority | None = None,
+    exception_id: int | None = Query(default=None, ge=1),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
 ) -> list[ExceptionItemResponse]:
@@ -50,6 +51,8 @@ def list_exceptions(
         stmt = stmt.where(OrderException.exception_type == type)
     if priority is not None:
         stmt = stmt.where(Order.priority == priority)
+    if exception_id is not None:
+        stmt = stmt.where(OrderException.id == exception_id)
 
     stmt = (
         stmt.order_by(

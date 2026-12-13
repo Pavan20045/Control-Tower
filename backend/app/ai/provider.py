@@ -17,6 +17,14 @@ class ProviderTransientError(Exception):
     """Raised on timeout, network error, 429, or 5xx from the LLM provider."""
 
 
+class ProviderHTTPError(Exception):
+    """An HTTP response failure, without provider bodies, URLs or headers."""
+
+    def __init__(self, status_code: int) -> None:
+        self.status_code = status_code
+        super().__init__(f"Provider HTTP {status_code}")
+
+
 class MockAIProvider:
     """Deterministic offline provider for tests and local dev without an API key."""
 
@@ -146,14 +154,23 @@ class MockAIProvider:
 class OpenAIProvider:
     """OpenAI-compatible chat completions provider over HTTPX."""
 
-    def __init__(self, api_key: str, model: str, base_url: str, timeout: float) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        base_url: str,
+        timeout: float,
+        secondary_api_key: str | None = None,
+    ) -> None:
         self.api_key = api_key
+        self._secondary_api_key = secondary_api_key if secondary_api_key != api_key else None
+        self.used_secondary = False
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
 
     def complete(self, system_prompt: str, user_prompt: str) -> str:
-        headers = {"Authorization": f"Bearer {self.api_key}"}
+        self.used_secondary = False
         payload = {
             "model": self.model,
             "messages": [
@@ -162,17 +179,48 @@ class OpenAIProvider:
             ],
             "temperature": 0,
         }
+        if not self._secondary_api_key:
+            return self._complete_with_key(self.api_key, payload)
+        if not self.api_key:
+            return self._complete_with_secondary(payload)
+        try:
+            return self._complete_with_key(self.api_key, payload)
+        except (ProviderTransientError, ProviderHTTPError) as primary_error:
+            if isinstance(primary_error, ProviderHTTPError) and primary_error.status_code not in (
+                401,
+                403,
+            ):
+                raise
+            try:
+                return self._complete_with_secondary(payload)
+            except ProviderHTTPError as secondary_error:
+                if isinstance(primary_error, ProviderTransientError) and (
+                    secondary_error.status_code in (401, 403)
+                ):
+                    # The primary may recover under the existing retry policy.
+                    raise primary_error from None
+                raise secondary_error from None
+
+    def _complete_with_secondary(self, payload: dict[str, Any]) -> str:
+        assert self._secondary_api_key is not None
+        result = self._complete_with_key(self._secondary_api_key, payload)
+        self.used_secondary = True
+        return result
+
+    def _complete_with_key(self, api_key: str, payload: dict[str, Any]) -> str:
+        headers = {"Authorization": f"Bearer {api_key}"}
         try:
             with httpx.Client(timeout=self.timeout) as client:
                 resp = client.post(
                     f"{self.base_url}/chat/completions", headers=headers, json=payload
                 )
-        except (httpx.TimeoutException, httpx.NetworkError) as exc:
-            raise ProviderTransientError(str(exc)) from exc
+        except (httpx.TimeoutException, httpx.NetworkError):
+            raise ProviderTransientError("Provider network error or timeout") from None
 
         if resp.status_code == 429 or resp.status_code >= 500:
             raise ProviderTransientError(f"Provider HTTP {resp.status_code}")
-        resp.raise_for_status()
+        if not resp.is_success:
+            raise ProviderHTTPError(resp.status_code)
         data = resp.json()
         return str(data["choices"][0]["message"]["content"])
 
@@ -204,5 +252,10 @@ def get_ai_provider() -> AIProvider:
             model=settings.ai_model,
             base_url=settings.ai_base_url,
             timeout=settings.ai_timeout_seconds,
+            secondary_api_key=(
+                settings.ai_secondary_api_key.get_secret_value()
+                if settings.ai_secondary_api_key
+                else None
+            ),
         )
     return MockAIProvider()

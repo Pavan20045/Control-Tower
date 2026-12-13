@@ -1,4 +1,5 @@
 import { baseApi } from "../../app/baseApi";
+import { receiptPlanningTags } from "../../app/planningCacheTags";
 
 export type PurchaseOrderStatus =
   | "DRAFT"
@@ -131,15 +132,8 @@ export const procurementApi = baseApi.injectEndpoints({
         headers: { "Idempotency-Key": idempotencyKey },
         body: { version, reason, confirmed_qty, expected_arrival_time },
       }),
-      invalidatesTags: [
-        "receipts",
-        "inventory",
-        "orders",
-        "exceptions",
-        "atp",
-        "timeline",
-        "audit",
-      ],
+      invalidatesTags: (_result, _error, { action }) =>
+        action === "confirm" || action === "cancel" ? receiptPlanningTags : ["receipts", "audit"],
     }),
   }),
 });

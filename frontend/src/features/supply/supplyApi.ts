@@ -1,4 +1,9 @@
 import { baseApi } from "../../app/baseApi";
+import {
+  inventoryPlanningTags,
+  receiptPlanningTags,
+  supplyPlanningTags,
+} from "../../app/planningCacheTags";
 import type { InventoryBalance, Receipt, ReceiptStatus } from "../../types/api";
 
 export const supplyApi = baseApi.injectEndpoints({
@@ -32,7 +37,7 @@ export const supplyApi = baseApi.injectEndpoints({
         body,
         headers: { "Idempotency-Key": idempotencyKey },
       }),
-      invalidatesTags: ["inventory", "orders", "order", "exceptions", "atp", "timeline", "audit"],
+      invalidatesTags: inventoryPlanningTags,
     }),
     getReceipts: builder.query<Receipt[], { sku_id?: number; status?: ReceiptStatus }>({
       query: ({ sku_id, status }) => {
@@ -63,7 +68,7 @@ export const supplyApi = baseApi.injectEndpoints({
         body,
         headers: { "Idempotency-Key": idempotencyKey },
       }),
-      invalidatesTags: ["receipts", "orders", "order", "exceptions", "atp", "timeline", "audit"],
+      invalidatesTags: receiptPlanningTags,
     }),
     updateReceipt: builder.mutation<
       Receipt,
@@ -78,7 +83,7 @@ export const supplyApi = baseApi.injectEndpoints({
       }
     >({
       query: ({ id, body }) => ({ url: `/receipts/${id}`, method: "PATCH", body }),
-      invalidatesTags: ["receipts", "orders", "order", "exceptions", "atp", "timeline", "audit"],
+      invalidatesTags: receiptPlanningTags,
     }),
     shipInTransit: builder.mutation<
       Receipt,
@@ -102,16 +107,7 @@ export const supplyApi = baseApi.injectEndpoints({
         body: { version },
         headers: { "Idempotency-Key": idempotencyKey },
       }),
-      invalidatesTags: [
-        "receipts",
-        "inventory",
-        "orders",
-        "order",
-        "exceptions",
-        "atp",
-        "timeline",
-        "audit",
-      ],
+      invalidatesTags: supplyPlanningTags,
     }),
     cancelReceipt: builder.mutation<
       Receipt,
@@ -123,7 +119,7 @@ export const supplyApi = baseApi.injectEndpoints({
         body: { version, reason },
         headers: { "Idempotency-Key": idempotencyKey },
       }),
-      invalidatesTags: ["receipts", "orders", "order", "exceptions", "atp", "timeline", "audit"],
+      invalidatesTags: receiptPlanningTags,
     }),
   }),
 });

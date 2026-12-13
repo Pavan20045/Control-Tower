@@ -22,11 +22,13 @@ class Settings(BaseSettings):
     cors_origins: list[str] = Field(default_factory=list)
     demo_planner_token: SecretStr | None = None
     demo_support_token: SecretStr | None = None
+    demo_supervisor_token: SecretStr | None = None
     app_db_pool_size: int = Field(default=5, ge=1)
     app_db_max_overflow: int = Field(default=10, ge=0)
     app_db_pool_timeout: float = Field(default=30, gt=0)
     ai_provider: str = "mock"
     ai_api_key: str = ""
+    ai_secondary_api_key: SecretStr | None = None
     ai_model: str = "gpt-4o-mini"
     ai_base_url: str = "https://api.openai.com/v1"
     ai_timeout_seconds: float = 15.0
@@ -65,16 +67,24 @@ class Settings(BaseSettings):
             planner = self.demo_planner_token.get_secret_value() if self.demo_planner_token else ""
             support = self.demo_support_token.get_secret_value() if self.demo_support_token else ""
             if (
-                any(
-                    not 32 <= len(token) <= 512
-                    or not token.isascii()
-                    or not token.isprintable()
-                    or any(char.isspace() for char in token)
-                    for token in (planner, support)
-                )
+                not _valid_reviewer_credential(planner)
+                or not _valid_reviewer_credential(support)
                 or planner == support
             ):
                 raise ValueError("Set two distinct strong reviewer credentials for hosted mode")
+            if self.demo_supervisor_token is not None:
+                supervisor = self.demo_supervisor_token.get_secret_value()
+                if not _valid_reviewer_credential(supervisor) or supervisor in (planner, support):
+                    raise ValueError("DEMO_SUPERVISOR_TOKEN must be strong and distinct")
+
+
+def _valid_reviewer_credential(token: str) -> bool:
+    return (
+        32 <= len(token) <= 512
+        and token.isascii()
+        and token.isprintable()
+        and not any(char.isspace() for char in token)
+    )
 
 
 settings = Settings()

@@ -11,6 +11,7 @@ from app.models.procurement import (
     Supplier,
     SupplierSku,
 )
+from app.models.supervisor_report_audit import SupervisorReportAudit
 from app.models.supply import InventoryBalance, InventoryTransaction, Receipt, ReceiptEvent
 
 __all__ = [
@@ -36,4 +37,5 @@ __all__ = [
     "SkuLock",
     "Supplier",
     "SupplierSku",
+    "SupervisorReportAudit",
 ]

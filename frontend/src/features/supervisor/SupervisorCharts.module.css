@@ -1,0 +1,142 @@
+.legend,
+.donutLegend {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.75rem;
+  font-size: 0.86rem;
+}
+
+.legend li,
+.donutLegend button {
+  display: flex;
+  gap: 0.34rem;
+  align-items: center;
+}
+
+.legend i,
+.donutLegend i {
+  width: 0.72rem;
+  height: 0.72rem;
+  flex: 0 0 auto;
+  border-radius: 0.16rem;
+}
+
+.chartRow {
+  display: grid;
+  grid-template-columns: minmax(4.4rem, auto) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.84rem;
+}
+
+.barTrack {
+  display: flex;
+  min-width: 0;
+  height: 0.8rem;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: 0.2rem;
+}
+
+.barTrack :is(span, button).barSegment {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+  height: 100%;
+}
+
+.barSegment:is(button):hover,
+.barSegment:is(button):focus-visible {
+  filter: brightness(1.25);
+  outline: 2px solid var(--text-primary);
+  outline-offset: 1px;
+}
+
+.inventoryRow,
+.stockSeries {
+  display: grid;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.84rem;
+}
+
+.inventoryRow {
+  grid-template-columns: 3.2rem minmax(0, 1fr);
+}
+
+.stockSeries {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.inventoryBars {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.chartFilter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.donutRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  align-items: center;
+}
+
+.donut {
+  display: grid;
+  place-items: center;
+  width: min(100%, 9.6rem);
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+
+.donut > div {
+  display: grid;
+  align-content: center;
+  width: 70%;
+  height: 70%;
+  text-align: center;
+  border-radius: 50%;
+  padding: 0.2rem;
+  background: var(--bg-surface);
+}
+
+.donut span {
+  font-size: 0.78rem;
+}
+
+.donutLegend {
+  display: grid;
+  gap: 0.32rem;
+}
+
+.historyChart {
+  width: 100%;
+  max-height: 16rem;
+}
+
+.historyChart text {
+  fill: var(--text-secondary);
+  font-size: 9px;
+}
+
+.historyChart circle {
+  cursor: pointer;
+}
+
+.gridLine {
+  stroke: var(--border-default);
+}

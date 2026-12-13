@@ -269,7 +269,9 @@ export function DashboardPage() {
               {activeReceipts.slice(0, 5).map((r) => (
                 <Link
                   key={r.id}
-                  to={`/supply?tab=receipts&receipt=${r.receipt_code}`}
+                  to={
+                    "/supply?" + new URLSearchParams({ tab: "receipts", receipt: r.receipt_code })
+                  }
                   className={styles.legendItem}
                 >
                   <span>

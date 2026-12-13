@@ -11,9 +11,11 @@ import { StatusText } from "../components/StatusText";
 import { ViewState } from "../components/ViewState";
 import { useGetLocationsQuery, useGetSkusQuery } from "../features/catalog/catalogApi";
 import { selectIsGuest, selectIsPlanner } from "../features/auth/authSlice";
-import { OverrideDateDialog, ReassignDialog } from "../features/orders/LineActionsDialogs";
-import { AddOrderLineDialog, EditOrderLineDialog } from "../features/orders/OrderLineDialogs";
-import { SplitShipmentDialog } from "../features/exceptions/ExceptionDialogs";
+import { OverrideDateDialog } from "../features/orders/OverrideDateDialog";
+import { ReassignDialog } from "../features/orders/ReassignDialog";
+import { AddOrderLineDialog } from "../features/orders/AddOrderLineDialog";
+import { EditOrderLineDialog } from "../features/orders/EditOrderLineDialog";
+import { SplitShipmentDialog } from "../features/exceptions/SplitShipmentDialog";
 import {
   getAllowedOrderActions,
   getOutstandingUnits,
@@ -68,6 +70,7 @@ export function OrderDetailPage() {
   const [commCopied, setCommCopied] = useState(false);
   const [generateMessage, { isLoading: generatingMsg }] = useGenerateCustomerMessageMutation();
   const [saveCommunication, { isLoading: savingComm }] = useSaveOrderCommunicationMutation();
+  const { getKey: getCommunicationKey, renewKey: renewCommunicationKey } = useIdempotentKey();
   const { data: communications = [] } = useGetOrderCommunicationsQuery(
     !isGuest && order ? order.id : skipToken,
   );
@@ -171,6 +174,7 @@ export function OrderDetailPage() {
               setCommCopied(false);
               try {
                 const res = await generateMessage(order.id).unwrap();
+                renewCommunicationKey();
                 setCommDraft(res.message);
               } catch (err) {
                 setCommErr(parseApiError(err).message);
@@ -374,6 +378,7 @@ export function OrderDetailPage() {
             setCommCopied(false);
             try {
               const res = await generateMessage(order.id).unwrap();
+              renewCommunicationKey();
               setCommDraft(res.message);
             } catch (err) {
               setCommErr(parseApiError(err).message);
@@ -584,7 +589,10 @@ export function OrderDetailPage() {
           <textarea
             rows={8}
             value={commDraft}
-            onChange={(e) => setCommDraft(e.target.value)}
+            onChange={(e) => {
+              renewCommunicationKey();
+              setCommDraft(e.target.value);
+            }}
             disabled={generatingMsg}
             style={{ width: "100%", padding: "0.6rem", borderRadius: 8 }}
           />
@@ -604,6 +612,7 @@ export function OrderDetailPage() {
                 setCommCopied(false);
                 try {
                   const res = await generateMessage(order.id).unwrap();
+                  renewCommunicationKey();
                   setCommDraft(res.message);
                 } catch (err) {
                   setCommErr(parseApiError(err).message);
@@ -632,7 +641,9 @@ export function OrderDetailPage() {
                     await saveCommunication({
                       orderId: order.id,
                       message: commDraft.trim(),
+                      idempotencyKey: getCommunicationKey(),
                     }).unwrap();
+                    renewCommunicationKey();
                     setCommOpen(false);
                   } catch (err) {
                     setCommErr(parseApiError(err).message);

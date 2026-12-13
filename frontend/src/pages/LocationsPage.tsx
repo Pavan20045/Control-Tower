@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useSelector } from "react-redux";
 import { Link } from "react-router-dom";
-import { selectRole } from "../features/auth/authSlice";
+import { hasPlannerAccess, selectRole } from "../features/auth/authSlice";
 import {
   useCreateLocationMutation,
   useGetLocationsQuery,
@@ -104,7 +104,7 @@ export function LocationsPage() {
             Manage distribution centers and monitor warehouse-level inventory.
           </p>
         </div>
-        {role === "planner" && (
+        {hasPlannerAccess(role) && (
           <button type="button" className={styles.addBtn} onClick={() => setCreateOpen(true)}>
             + Add Location
           </button>
@@ -235,7 +235,7 @@ export function LocationsPage() {
           </div>
         </div>
       )}
-      {role === "planner" && (
+      {hasPlannerAccess(role) && (
         <Dialog open={createOpen} onClose={() => setCreateOpen(false)} title="Create Location">
           <form onSubmit={handleCreate} style={{ display: "grid", gap: "0.75rem" }}>
             <FormField label="Code" id="loc-code" error={codeError}>

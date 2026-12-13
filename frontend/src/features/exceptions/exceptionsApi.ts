@@ -1,10 +1,12 @@
 import { baseApi } from "../../app/baseApi";
+import { supplyPlanningTags } from "../../app/planningCacheTags";
 import type { ExceptionItem, ExceptionSummary, ExceptionType, Priority } from "../../types/api";
 
 export interface ExceptionsQueryParams {
   status?: "open" | "resolved" | "all";
   type?: ExceptionType;
   priority?: Priority;
+  exception_id?: number;
   page?: number;
   page_size?: number;
 }
@@ -17,6 +19,7 @@ export const exceptionsApi = baseApi.injectEndpoints({
         if (params.status) sp.set("status", params.status);
         if (params.type) sp.set("type", params.type);
         if (params.priority) sp.set("priority", params.priority);
+        if (params.exception_id) sp.set("exception_id", String(params.exception_id));
         if (params.page) sp.set("page", String(params.page));
         if (params.page_size) sp.set("page_size", String(params.page_size));
         return `/exceptions?${sp.toString()}`;
@@ -39,16 +42,7 @@ export const exceptionsApi = baseApi.injectEndpoints({
         body,
         headers: { "Idempotency-Key": idempotencyKey },
       }),
-      invalidatesTags: [
-        "exceptions",
-        "orders",
-        "order",
-        "atp",
-        "timeline",
-        "audit",
-        "receipts",
-        "inventory",
-      ],
+      invalidatesTags: supplyPlanningTags,
     }),
     getExceptionSummary: builder.mutation<
       ExceptionSummary,

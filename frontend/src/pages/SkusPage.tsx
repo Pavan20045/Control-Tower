@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useSelector } from "react-redux";
 import { Link } from "react-router-dom";
-import { selectRole } from "../features/auth/authSlice";
+import { hasPlannerAccess, selectRole } from "../features/auth/authSlice";
 import {
   useCreateSkuMutation,
   useGetLocationsQuery,
@@ -130,7 +130,7 @@ export function SkusPage() {
             Manage product information, inventory availability and fulfillment risks.
           </p>
         </div>
-        {role === "planner" && (
+        {hasPlannerAccess(role) && (
           <button type="button" className={styles.addBtn} onClick={() => setCreateOpen(true)}>
             + Add SKU
           </button>
@@ -158,7 +158,7 @@ export function SkusPage() {
         </div>
       </div>
 
-      {role === "planner" && (
+      {hasPlannerAccess(role) && (
         <Dialog open={createOpen} onClose={() => setCreateOpen(false)} title="Create SKU">
           <form onSubmit={handleCreate} style={{ display: "grid", gap: "0.75rem" }}>
             <FormField label="SKU Code" id="sku-code" error={codeError}>

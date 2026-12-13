@@ -1,85 +1,18 @@
 import { useState, type RefObject } from "react";
-import { Link } from "react-router-dom";
-import { DataTable, type Column } from "../../components/DataTable";
+import { DataTable } from "../../components/DataTable";
 import { FilterBar } from "../../components/FilterBar";
 import { FormField } from "../../components/FormField";
 import { ViewState } from "../../components/ViewState";
 import { useReviewerSignIn } from "../auth/ReviewerAccess";
-import { orderDetailPath } from "../orders/orderPaths";
 import { parseApiError } from "../../utils/errors";
-import { formatDateTime, formatNumber } from "../../utils/format";
 import {
   type CommonOutboundFilters,
   type OutboundOrder,
-  type OutboundShipment,
   useGetOutboundShipmentsQuery,
 } from "./outboundApi";
+import { OutboundPagination } from "./OutboundPagination";
+import { outboundHistoryColumns } from "./outboundHistoryColumns";
 import styles from "./OutboundTab.module.css";
-
-export function OutboundPagination({
-  label,
-  page,
-  pageSize,
-  total,
-  onChange,
-}: {
-  label: string;
-  page: number;
-  pageSize: number;
-  total: number;
-  onChange: (page: number) => void;
-}) {
-  const pages = Math.max(1, Math.ceil(total / pageSize));
-  return (
-    <nav className={styles.pager} aria-label={label}>
-      <button type="button" disabled={page <= 1} onClick={() => onChange(page - 1)}>
-        Previous
-      </button>
-      <span>
-        Page {page} of {pages} · {formatNumber(total)} results
-      </span>
-      <button type="button" disabled={page >= pages} onClick={() => onChange(page + 1)}>
-        Next
-      </button>
-    </nav>
-  );
-}
-
-const columns: Column<OutboundShipment>[] = [
-  {
-    key: "order",
-    header: "Order Number",
-    render: (s) => <Link to={orderDetailPath(s.order_number)}>{s.order_number}</Link>,
-  },
-  {
-    key: "product",
-    header: "SKU and Product Name",
-    render: (s) => s.sku_code + " · " + s.product_name,
-  },
-  { key: "quantity", header: "Quantity Shipped", align: "end", render: (s) => formatNumber(s.qty) },
-  {
-    key: "warehouse",
-    header: "Dispatch Warehouse",
-    render: (s) => s.warehouse_name + " (" + s.warehouse_code + ")",
-  },
-  {
-    key: "date",
-    header: "Shipment Date and Time (IST)",
-    render: (s) => formatDateTime(s.shipped_at),
-  },
-  {
-    key: "type",
-    header: "Shipment Type",
-    render: (s) =>
-      s.shipment_type === "FULL"
-        ? "Full Shipment"
-        : s.shipment_type === "PARTIAL"
-          ? "Partial Shipment"
-          : "Not recorded",
-  },
-  { key: "actor", header: "Actor", render: (s) => s.actor },
-  { key: "reason", header: "Reason", render: (s) => s.reason ?? "Not recorded" },
-];
 
 export function OutboundShipmentHistory({
   filters,
@@ -186,7 +119,7 @@ export function OutboundShipmentHistory({
             <DataTable
               caption="Completed outbound shipments"
               rows={data.shipments}
-              columns={columns}
+              columns={outboundHistoryColumns}
               getRowKey={(s) => s.id}
             />
           ) : (

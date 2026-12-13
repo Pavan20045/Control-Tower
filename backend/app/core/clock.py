@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from functools import lru_cache
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -47,3 +47,8 @@ def today_business() -> date:
 def warehouse_days_later(value: datetime, days: int, zone: str = BUSINESS_TIMEZONE) -> datetime:
     """Move an ETA by calendar days without moving its local clock time across DST."""
     return as_utc_naive(warehouse_time(value, zone) + timedelta(days=days))
+
+
+def business_midnight_utc(day: date, zone: str = BUSINESS_TIMEZONE) -> datetime:
+    """Return a local calendar boundary as a naive UTC storage timestamp."""
+    return as_utc_naive(datetime.combine(day, time.min, warehouse_zone(zone)))

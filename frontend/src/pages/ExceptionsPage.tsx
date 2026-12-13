@@ -10,16 +10,15 @@ import { Select } from "../components/Select";
 import { StatusText } from "../components/StatusText";
 import { ViewState } from "../components/ViewState";
 import { selectIsGuest, selectIsPlanner } from "../features/auth/authSlice";
-import {
-  ExpediteReceiptDialog,
-  ExplainExceptionDialog,
-  SplitShipmentDialog,
-} from "../features/exceptions/ExceptionDialogs";
+import { ExpediteReceiptDialog } from "../features/exceptions/ExpediteReceiptDialog";
+import { ExplainExceptionDialog } from "../features/exceptions/ExplainExceptionDialog";
+import { SplitShipmentDialog } from "../features/exceptions/SplitShipmentDialog";
 import {
   useGetExceptionsQuery,
   useGetExceptionSummaryMutation,
 } from "../features/exceptions/exceptionsApi";
-import { OverrideDateDialog, ReassignDialog } from "../features/orders/LineActionsDialogs";
+import { OverrideDateDialog } from "../features/orders/OverrideDateDialog";
+import { ReassignDialog } from "../features/orders/ReassignDialog";
 import { useIdempotentKey } from "../hooks/useIdempotentMutation";
 import type { ExceptionItem, ExceptionSummary, ExceptionType, Priority } from "../types/api";
 import { parseApiError } from "../utils/errors";
@@ -34,12 +33,16 @@ export function ExceptionsPage() {
   const status = (sp.get("status") ?? "open") as "open" | "resolved" | "all";
   const type = (sp.get("type") ?? "") as ExceptionType | "";
   const priority = (sp.get("priority") ?? "") as Priority | "";
-  const page = Number(sp.get("page") ?? "1");
+  const requestedId = Number(sp.get("exception_id"));
+  const exceptionId =
+    Number.isSafeInteger(requestedId) && requestedId > 0 ? requestedId : undefined;
+  const page = exceptionId ? 1 : Number(sp.get("page") ?? "1");
 
   const { data, isLoading, isError, error, refetch } = useGetExceptionsQuery({
     status,
     type: type || undefined,
     priority: priority || undefined,
+    exception_id: exceptionId,
     page,
     page_size: 20,
   });
@@ -171,6 +174,11 @@ export function ExceptionsPage() {
           Monitor fulfillment risks, investigate disruptions and resolve operational exceptions.
         </p>
       </div>
+      {exceptionId && (
+        <p>
+          Showing exception #{exceptionId}. <Link to="/exceptions">Return to the full queue</Link>
+        </p>
+      )}
       <div className={styles.kpiGrid}>
         <div className={styles.kpiCard}>
           <div className={styles.kpiLabel}>Open exceptions</div>

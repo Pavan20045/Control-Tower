@@ -2,7 +2,7 @@ import { orderTimelinePath } from "../features/orders/orderPaths";
 import { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 import { Link, useParams } from "react-router-dom";
-import { selectRole } from "../features/auth/authSlice";
+import { hasPlannerAccess, selectRole } from "../features/auth/authSlice";
 import {
   useGetLocationQuery,
   useGetSkusQuery,
@@ -338,7 +338,7 @@ export function LocationDetailPage() {
                   <strong>Code:</strong> {locQuery.data.code} | <strong>Version:</strong>{" "}
                   {locQuery.data.version}
                 </p>
-                {role === "planner" && (
+                {hasPlannerAccess(role) && (
                   <form
                     onSubmit={handleSave}
                     style={{ display: "grid", gap: "0.75rem", maxWidth: 420 }}

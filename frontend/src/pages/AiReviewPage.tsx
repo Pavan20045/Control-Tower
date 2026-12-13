@@ -3,7 +3,7 @@ import { useReducer, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import { Link } from "react-router-dom";
 import { orderDetailPath } from "../features/orders/orderPaths";
-import { selectRole } from "../features/auth/authSlice";
+import { hasPlannerAccess, selectRole } from "../features/auth/authSlice";
 import {
   useConfirmProposalMutation,
   useCreateProposalMutation,
@@ -60,7 +60,7 @@ export function AiReviewPage() {
   const [confKey, setConfKey] = useState(() => crypto.randomUUID());
   const [rejKey, setRejKey] = useState(() => crypto.randomUUID());
 
-  const proposalsQuery = useGetProposalsQuery(undefined, { skip: role !== "planner" });
+  const proposalsQuery = useGetProposalsQuery(undefined, { skip: !hasPlannerAccess(role) });
   const [createProposal] = useCreateProposalMutation();
   const [previewProposal] = usePreviewProposalMutation();
   const [confirmProposal] = useConfirmProposalMutation();
@@ -97,7 +97,7 @@ export function AiReviewPage() {
     );
   }
 
-  if (role !== "planner") {
+  if (!hasPlannerAccess(role)) {
     return (
       <section>
         <h1>AI Review</h1>
