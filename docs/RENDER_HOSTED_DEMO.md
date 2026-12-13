@@ -17,6 +17,7 @@ Set both services to the reviewed deployment branch. Keep Auto-Deploy off pendin
 **Backend environment**
 - `ENVIRONMENT=production`. Render's `RENDER=true` also disables the local demo token fallback. Hosted API startup fails if reviewer credentials are absent, weakly formatted, or identical.
 - `AI_PROVIDER=mock`, `LOG_LEVEL=INFO`. Configure a real AI provider only as a separate approved decision.
+- For an already-approved Gemini setup, keep the existing `AI_PROVIDER=openai`, `AI_MODEL`, and `AI_BASE_URL`. Add the optional `AI_SECONDARY_API_KEY` next to `AI_API_KEY` on the API service only. Do not replace other variables or put either credential in the frontend. Save without deploying if release approval is pending. Both keys share the configured model and endpoint; a provider quota or retry window is not a reason to switch keys.
 - `CORS_ORIGINS=["https://deepfabric-demo.onrender.com"]`. It is a JSON list of exact origins, with no paths or trailing slash. Keep the frontend hostname in sync.
 - `DEMO_PLANNER_TOKEN` and `DEMO_SUPPORT_TOKEN`: two independent cryptographically generated, URL-safe credentials of at least 32 characters. Store only in backend secrets; distribute reviewer credentials privately and rotate when the review ends. Never commit them or put them in frontend settings.
 - `APP_DB_POOL_SIZE=3`, `APP_DB_MAX_OVERFLOW=0`, `APP_DB_POOL_TIMEOUT=10`. Existing local defaults are 5, 10 and 30. Use one worker and consider overlapping instances during a rollout when sizing the pool.

@@ -286,11 +286,26 @@ Investigation links open the same Orders, Exceptions, Inbound and Location views
 corrective actions still require the existing confirmation flow. Reports can be
 copied, regenerated, or printed to PDF using the browser’s Save as PDF option.
 
-On the hosted backend, optional **`AI_SECONDARY_API_KEY`** uses the same configured
-`AI_BASE_URL` and model if the primary credential is rejected, throttled, or unavailable.
-It is shared by all five AI features; mock mode makes no provider requests. Never set
-it as a frontend variable. Supervisor report audit records are append-only and
-separate from the Planner AI interaction history. Apply the additive Alembic
+### Gemini credentials and failover
+
+For Gemini's OpenAI-compatible API, use `AI_PROVIDER=openai`, the configured
+`AI_BASE_URL` and `AI_MODEL`, and `AI_API_KEY` for the primary credential.
+Set `AI_SECONDARY_API_KEY` optionally on the backend. Both credentials call the
+same endpoint and model. Keep local values in an ignored root `.env` and hosted
+values in the Render **API Web Service** environment, never in a `VITE_` variable.
+
+The shared provider prefers the primary credential, can use the secondary for
+eligible credential or transient service failures, and resumes the primary after
+recovery. Gemini [rate limits apply per project, not per key](https://ai.google.dev/gemini-api/docs/rate-limits).
+A quota response or explicit provider backoff is respected across both credentials;
+the standby is not extra quota. If no credential can serve the request, the
+feature uses its deterministic path. Mock mode sends no provider requests.
+The shared behavior applies to Planner Note, Exception Summary, Customer Message
+Draft, Shortage Insights and Warehouse Intelligence Reports. Future AI features
+should use the same provider. Demand Forecasting itself remains statistical.
+
+Supervisor report audit records are append-only and separate from the Planner AI
+interaction history. Apply the additive Alembic
 revision `933ef174b035` and the PostgreSQL runtime grants before enabling reports
 on an existing hosted database. Rolling back application code does not require
 dropping the private audit table or rewriting historical records.

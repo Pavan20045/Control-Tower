@@ -2,8 +2,9 @@ import json
 import re
 from typing import Any, Protocol
 
-import httpx
-
+from app.ai.openai_provider import OpenAIProvider as OpenAIProvider
+from app.ai.provider_errors import ProviderHTTPError as ProviderHTTPError
+from app.ai.provider_errors import ProviderTransientError as ProviderTransientError
 from app.core.config import settings
 
 
@@ -11,18 +12,6 @@ class AIProvider(Protocol):
     """Minimal LLM provider interface."""
 
     def complete(self, system_prompt: str, user_prompt: str) -> str: ...
-
-
-class ProviderTransientError(Exception):
-    """Raised on timeout, network error, 429, or 5xx from the LLM provider."""
-
-
-class ProviderHTTPError(Exception):
-    """An HTTP response failure, without provider bodies, URLs or headers."""
-
-    def __init__(self, status_code: int) -> None:
-        self.status_code = status_code
-        super().__init__(f"Provider HTTP {status_code}")
 
 
 class MockAIProvider:
@@ -151,80 +140,6 @@ class MockAIProvider:
         )
 
 
-class OpenAIProvider:
-    """OpenAI-compatible chat completions provider over HTTPX."""
-
-    def __init__(
-        self,
-        api_key: str,
-        model: str,
-        base_url: str,
-        timeout: float,
-        secondary_api_key: str | None = None,
-    ) -> None:
-        self.api_key = api_key
-        self._secondary_api_key = secondary_api_key if secondary_api_key != api_key else None
-        self.used_secondary = False
-        self.model = model
-        self.base_url = base_url.rstrip("/")
-        self.timeout = timeout
-
-    def complete(self, system_prompt: str, user_prompt: str) -> str:
-        self.used_secondary = False
-        payload = {
-            "model": self.model,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            "temperature": 0,
-        }
-        if not self._secondary_api_key:
-            return self._complete_with_key(self.api_key, payload)
-        if not self.api_key:
-            return self._complete_with_secondary(payload)
-        try:
-            return self._complete_with_key(self.api_key, payload)
-        except (ProviderTransientError, ProviderHTTPError) as primary_error:
-            if isinstance(primary_error, ProviderHTTPError) and primary_error.status_code not in (
-                401,
-                403,
-            ):
-                raise
-            try:
-                return self._complete_with_secondary(payload)
-            except ProviderHTTPError as secondary_error:
-                if isinstance(primary_error, ProviderTransientError) and (
-                    secondary_error.status_code in (401, 403)
-                ):
-                    # The primary may recover under the existing retry policy.
-                    raise primary_error from None
-                raise secondary_error from None
-
-    def _complete_with_secondary(self, payload: dict[str, Any]) -> str:
-        assert self._secondary_api_key is not None
-        result = self._complete_with_key(self._secondary_api_key, payload)
-        self.used_secondary = True
-        return result
-
-    def _complete_with_key(self, api_key: str, payload: dict[str, Any]) -> str:
-        headers = {"Authorization": f"Bearer {api_key}"}
-        try:
-            with httpx.Client(timeout=self.timeout) as client:
-                resp = client.post(
-                    f"{self.base_url}/chat/completions", headers=headers, json=payload
-                )
-        except (httpx.TimeoutException, httpx.NetworkError):
-            raise ProviderTransientError("Provider network error or timeout") from None
-
-        if resp.status_code == 429 or resp.status_code >= 500:
-            raise ProviderTransientError(f"Provider HTTP {resp.status_code}")
-        if not resp.is_success:
-            raise ProviderHTTPError(resp.status_code)
-        data = resp.json()
-        return str(data["choices"][0]["message"]["content"])
-
-
 def extract_json_object(raw: str) -> dict[str, Any]:
     """Strip markdown code fences and surrounding text, then parse a JSON object."""
     text = raw.strip()
@@ -245,6 +160,15 @@ def extract_json_object(raw: str) -> dict[str, Any]:
     return parsed
 
 
+def redact_configured_credentials(value: str) -> str:
+    """Remove literal configured credentials from persistent or diagnostic text."""
+    secondary = settings.ai_secondary_api_key
+    keys = (settings.ai_api_key, secondary.get_secret_value() if secondary else "")
+    for key in sorted(set(keys) - {""}, key=len, reverse=True):
+        value = value.replace(key, "[redacted]")
+    return value
+
+
 def get_ai_provider() -> AIProvider:
     if settings.ai_provider == "openai":
         return OpenAIProvider(
@@ -252,6 +176,7 @@ def get_ai_provider() -> AIProvider:
             model=settings.ai_model,
             base_url=settings.ai_base_url,
             timeout=settings.ai_timeout_seconds,
+            max_retries=settings.ai_max_retries,
             secondary_api_key=(
                 settings.ai_secondary_api_key.get_secret_value()
                 if settings.ai_secondary_api_key

@@ -107,6 +107,7 @@ def test_live_report_has_validated_ordering_and_never_renders_provider_facts(
 ) -> None:
     class Provider:
         calls = 0
+        credential_used = "secondary"
 
         def complete(self, system_prompt: str, user_prompt: str) -> str:
             import json
@@ -144,6 +145,8 @@ def test_live_report_has_validated_ordering_and_never_renders_provider_facts(
         select(SupervisorReportAudit).order_by(SupervisorReportAudit.id)
     ).all()
     assert len(logs) == 2
+    assert logs[0].parsed_output["credential_route"] == "secondary"
+    assert logs[1].parsed_output["credential_route"] == "fallback"
     assert logs[1].error == "ValidationError"
     assert "deceptive" not in str(logs[1].parsed_output)
 

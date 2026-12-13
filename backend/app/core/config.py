@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     app_db_max_overflow: int = Field(default=10, ge=0)
     app_db_pool_timeout: float = Field(default=30, gt=0)
     ai_provider: str = "mock"
-    ai_api_key: str = ""
+    ai_api_key: str = Field(default="", repr=False)
     ai_secondary_api_key: SecretStr | None = None
     ai_model: str = "gpt-4o-mini"
     ai_base_url: str = "https://api.openai.com/v1"

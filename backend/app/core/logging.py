@@ -22,7 +22,7 @@ class JsonFormatter(logging.Formatter):
             "message": record.getMessage(),
             "request_id": request_id_ctx.get(""),
         }
-        for key in ("method", "path", "status", "duration_ms"):
+        for key in ("method", "path", "status", "duration_ms", "ai_feature", "credential_source"):
             if hasattr(record, key):
                 payload[key] = getattr(record, key)
         if record.exc_info:

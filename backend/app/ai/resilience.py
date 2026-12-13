@@ -1,9 +1,9 @@
-import random
 import threading
 import time
 from collections.abc import Callable
 
-from app.ai.provider import ProviderTransientError
+from app.ai.provider_errors import ProviderCooldownError, ProviderHTTPError, ProviderTransientError
+from app.ai.provider_retry import backoff_delay
 from app.core.errors import RateLimitError, ServiceUnavailableError
 
 
@@ -36,6 +36,10 @@ class CircuitBreaker:
             self._opened_at = None
             self._trial_in_flight = False
 
+    def release_trial(self) -> None:
+        with self._lock:
+            self._trial_in_flight = False
+
     def record_failure(self) -> None:
         with self._lock:
             self._failures += 1
@@ -64,9 +68,6 @@ class TokenBucketLimiter:
             self._buckets[key] = (tokens - 1.0, now)
 
 
-_RETRY_DELAYS = (0.5, 1.0, 2.0)
-
-
 def call_with_retry(
     fn: Callable[[], str],
     breaker: CircuitBreaker,
@@ -77,20 +78,23 @@ def call_with_retry(
     if not breaker.allow_request():
         raise ServiceUnavailableError("AI service temporarily unavailable (circuit open)")
 
-    last_err: Exception | None = None
     for attempt in range(max_retries + 1):
         try:
             result = fn()
             breaker.record_success()
             return result
-        except ProviderTransientError as exc:
-            last_err = exc
+        except ProviderTransientError:
             if attempt < max_retries:
-                base = _RETRY_DELAYS[min(attempt, len(_RETRY_DELAYS) - 1)]
-                sleep_fn(base + random.uniform(0, 0.1))
-        except Exception as exc:
+                sleep_fn(backoff_delay(attempt))
+        except ProviderCooldownError:
+            breaker.release_trial()
+            raise ServiceUnavailableError("AI provider temporarily cooling down") from None
+        except ProviderHTTPError as exc:
             breaker.record_failure()
-            raise ServiceUnavailableError(f"AI provider error: {exc}") from exc
+            raise ServiceUnavailableError(f"AI provider error: HTTP {exc.status_code}") from None
+        except Exception:
+            breaker.record_failure()
+            raise ServiceUnavailableError("AI provider error") from None
 
     breaker.record_failure()
-    raise ServiceUnavailableError(f"AI provider unavailable after retries: {last_err}")
+    raise ServiceUnavailableError("AI provider unavailable after retries")

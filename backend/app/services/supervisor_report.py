@@ -7,9 +7,11 @@ from urllib.parse import urlsplit
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy.orm import Session
 
+from app.ai.credential_audit import CredentialRoute, credential_route, record_credential_outcome
 from app.ai.provider import (
     extract_json_object,
     get_ai_provider,
+    redact_configured_credentials,
 )
 from app.ai.resilience import CircuitBreaker, call_with_retry
 from app.core.auth import User
@@ -62,22 +64,22 @@ def _validated_interpretation(
 
 def _offline_interpretation(
     default: ReportInterpretation,
-) -> tuple[ReportInterpretation, ReportSource, str | None, str | None, str, list[str]]:
+) -> tuple[ReportInterpretation, ReportSource, str | None, str | None, CredentialRoute, list[str]]:
     if settings.ai_provider == "mock":
         return (
             default,
             "mock",
             None,
             "Mock mode: deterministic report; no live provider used.",
-            "mock",
+            "fallback",
             [],
         )
-    return default, "rules", None, "No supported live provider is configured.", "rules", []
+    return default, "rules", None, "No supported live provider is configured.", "fallback", []
 
 
 def _interpret(
     facts: dict[str, Any], candidate_ids: list[int]
-) -> tuple[ReportInterpretation, ReportSource, str | None, str | None, str, list[str]]:
+) -> tuple[ReportInterpretation, ReportSource, str | None, str | None, CredentialRoute, list[str]]:
     default = ReportInterpretation(emphasis="balanced", recommendation_ids=candidate_ids)
     if settings.ai_provider != "openai":
         return _offline_interpretation(default)
@@ -85,7 +87,7 @@ def _interpret(
     source: ReportSource = "gemini" if is_gemini else "openai"
     provider = get_ai_provider()
     failures: list[str] = []
-    prompt = json.dumps(facts, separators=(",", ":"))
+    prompt = redact_configured_credentials(json.dumps(facts, separators=(",", ":")))
     try:
         raw = call_with_retry(
             lambda: provider.complete(REPORT_SYSTEM_PROMPT, prompt),
@@ -93,19 +95,19 @@ def _interpret(
             max_retries=settings.ai_max_retries,
         )
 
-        answer = _validated_interpretation(raw, candidate_ids)
-        using_secondary = getattr(provider, "used_secondary", False)
+        answer = _validated_interpretation(redact_configured_credentials(raw), candidate_ids)
+        route = credential_route(provider)
         notice = (
             "Validated interpretation via the secondary Gemini credential."
-            if using_secondary
+            if route == "secondary"
             else None
         )
         return (
             answer,
             source,
-            settings.ai_model,
+            redact_configured_credentials(settings.ai_model),
             notice,
-            "secondary" if using_secondary else "primary",
+            route,
             failures,
         )
     except Exception as exc:
@@ -171,15 +173,17 @@ def _add_log(
     answer: ReportInterpretation,
     source: ReportSource,
     model: str | None,
-    route: str,
+    route: CredentialRoute,
     failures: list[str],
     now: datetime,
     started: float,
 ) -> None:
+    record_credential_outcome("supervisor_warehouse_report", route)
     db.add(
         SupervisorReportAudit(
             provider=source,
-            model=model or (settings.ai_model if failures else source),
+            model=model
+            or (redact_configured_credentials(settings.ai_model) if failures else source),
             prompt_version=PROMPT_VERSION,
             input_facts=facts,
             parsed_output={

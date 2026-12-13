@@ -6,13 +6,26 @@ from typing import Any
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from app.ai.provider import extract_json_object, get_ai_provider
+from app.ai.credential_audit import credential_route, record_credential_outcome
+from app.ai.provider import (
+    AIProvider,
+    MockAIProvider,
+    extract_json_object,
+    get_ai_provider,
+    redact_configured_credentials,
+)
 from app.ai.resilience import call_with_retry
 from app.ai.summary_prompts import PROMPT_VERSION
 from app.core.auth import User
 from app.core.clock import now_utc
 from app.core.config import settings
-from app.core.errors import BadGatewayError, ConflictError, NotFoundError, UnprocessableError
+from app.core.errors import (
+    BadGatewayError,
+    ConflictError,
+    NotFoundError,
+    ServiceUnavailableError,
+    UnprocessableError,
+)
 from app.models.ai import AiDecision, AiFeature, AiInteraction, AiProposal, ProposalStatus
 from app.repositories.supply import lock_skus
 from app.schemas.ai import AIModelActionsOutput
@@ -42,73 +55,89 @@ PLANNER_SYSTEM_PROMPT = (
 )
 
 
-def create_proposal(db: Session, note: str, user: User) -> AiProposal:
-    """Parse a planner note via AI, resolve entities, and run a dry-run preview."""
-    ai_limiter.consume(user.username)
-    context_prompt = build_planner_context(db, note)
-    # Close implicit read transaction before making the external AI call.
-    db.rollback()
-    provider = get_ai_provider()
-    start = time.perf_counter()
-    raw_output: str | None = None
-    parsed_dict: dict[str, Any] | None = None
-    error_msg: str | None = None
-
+def _planner_completion(provider: AIProvider, prompt: str) -> tuple[str, bool]:
     try:
-        raw_output = call_with_retry(
-            lambda: provider.complete(PLANNER_SYSTEM_PROMPT, context_prompt),
+        raw = call_with_retry(
+            lambda: provider.complete(PLANNER_SYSTEM_PROMPT, prompt),
             breaker=ai_breaker,
             max_retries=settings.ai_max_retries,
         )
-        try:
-            parsed_dict = extract_json_object(raw_output)
-            model_out = AIModelActionsOutput.model_validate(parsed_dict)
-        except (json.JSONDecodeError, ValidationError) as exc:
-            error_msg = f"Invalid model output: {exc}"
-            raise BadGatewayError(error_msg) from exc
-    except Exception as exc:
-        if error_msg is None:
-            error_msg = str(exc)
-        latency_ms = int((time.perf_counter() - start) * 1000)
-        db.add(
-            AiInteraction(
-                feature=AiFeature.PLANNER_NOTE,
-                provider=settings.ai_provider,
-                model=settings.ai_model,
-                prompt_version=PROMPT_VERSION,
-                input_text=note,
-                raw_output=raw_output,
-                parsed_output=parsed_dict,
-                decision=AiDecision.PENDING,
-                latency_ms=latency_ms,
-                error=error_msg,
-                actor=user.username,
-            )
-        )
-        db.commit()
-        raise
+        return redact_configured_credentials(raw), False
+    except ServiceUnavailableError:
+        return MockAIProvider().complete(PLANNER_SYSTEM_PROMPT, prompt), True
 
-    latency_ms = int((time.perf_counter() - start) * 1000)
+
+def _parse_actions(raw: str) -> tuple[dict[str, Any], AIModelActionsOutput]:
+    try:
+        parsed = extract_json_object(raw)
+        return parsed, AIModelActionsOutput.model_validate(parsed)
+    except (json.JSONDecodeError, ValidationError):
+        raise BadGatewayError("Invalid model output. Please try again.") from None
+
+
+def _planner_log(
+    db: Session,
+    note: str,
+    user: User,
+    raw: str | None,
+    parsed: dict[str, Any] | None,
+    error: str | None,
+    started: float,
+) -> AiInteraction:
     interaction = AiInteraction(
         feature=AiFeature.PLANNER_NOTE,
         provider=settings.ai_provider,
-        model=settings.ai_model,
+        model=redact_configured_credentials(settings.ai_model),
         prompt_version=PROMPT_VERSION,
         input_text=note,
-        raw_output=raw_output,
-        parsed_output=parsed_dict,
+        raw_output=raw,
+        parsed_output=parsed,
         decision=AiDecision.PENDING,
-        latency_ms=latency_ms,
-        error=None,
+        latency_ms=int((time.perf_counter() - started) * 1000),
+        error=error,
         actor=user.username,
     )
     db.add(interaction)
+    return interaction
+
+
+def create_proposal(db: Session, note: str, user: User) -> AiProposal:
+    """Parse a planner note via AI, resolve entities, and run a dry-run preview."""
+    ai_limiter.consume(user.username)
+    note = redact_configured_credentials(note)
+    context_prompt = redact_configured_credentials(build_planner_context(db, note))
+    # Close implicit read transaction before making the external AI call.
+    db.rollback()
+    provider = get_ai_provider()
+    started = time.perf_counter()
+    raw: str | None = None
+    parsed: dict[str, Any] | None = None
+    fallback = False
+    try:
+        raw, fallback = _planner_completion(provider, context_prompt)
+        parsed, model_out = _parse_actions(raw)
+        resolved = [resolve_action(db, action) for action in model_out.actions]
+        selected = [i for i, action in enumerate(resolved) if action["applicable"]]
+        if fallback and not selected:
+            raise ServiceUnavailableError(
+                "AI provider unavailable and no supported actions could be verified offline."
+            )
+    except Exception as exc:
+        reason = (
+            exc.message
+            if isinstance(exc, (BadGatewayError, ServiceUnavailableError))
+            else ("Planner note processing failed.")
+        )
+        _planner_log(db, note, user, raw, parsed, reason, started)
+        db.commit()
+        record_credential_outcome("planner_note", credential_route(provider, fallback=fallback))
+        raise
+
+    error = "AI provider unavailable; deterministic planner parser used." if fallback else None
+    interaction = _planner_log(db, note, user, raw, parsed, error, started)
     db.flush()
-
-    resolved = [resolve_action(db, a) for a in model_out.actions]
-    selected = [i for i, a in enumerate(resolved) if a["applicable"]]
+    record_credential_outcome("planner_note", credential_route(provider, fallback=fallback))
     versions, preview = run_preview_savepoint(db, resolved, selected, user)
-
     proposal = AiProposal(
         interaction_id=interaction.id,
         status=ProposalStatus.PENDING,
