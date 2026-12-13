@@ -1,3 +1,8 @@
+import {
+  getOutstandingUnits,
+  getReadyToShipUnits,
+  getShipmentReadiness,
+} from "../orders/orderSelectors";
 import { useState, type FormEvent } from "react";
 import { Dialog } from "../../components/Dialog";
 import { FormField } from "../../components/FormField";
@@ -165,22 +170,20 @@ export function SplitShipmentDialog({
   const [reason, setReason] = useState("");
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
-  const shippableTotal = (order?.lines ?? []).reduce(
-    (sum, ln) =>
-      sum +
-      ln.allocations.filter((a) => a.source_type === "ON_HAND").reduce((s, a) => s + a.qty, 0),
-    0,
-  );
+  const readiness = order ? getShipmentReadiness(order) : null;
+  const shippableTotal = readiness?.shippable ?? 0;
+  const effectiveMode = mode === "ship" && readiness && !readiness.canFill ? "split" : mode;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrMsg(null);
-    if (!order || (mode === "split" && !reason.trim())) {
+    if (!order || shippableTotal <= 0) return;
+    if (effectiveMode === "split" && !reason.trim()) {
       setErrMsg("Enter a reason.");
       return;
     }
     try {
-      if (mode === "ship") {
+      if (effectiveMode === "ship") {
         await shipOrder({
           id: order.id,
           version: order.version,
@@ -210,7 +213,11 @@ export function SplitShipmentDialog({
   };
 
   return (
-    <Dialog open={open} title={mode === "ship" ? "Ship Order" : "Split Shipment"} onClose={onClose}>
+    <Dialog
+      open={open}
+      title={effectiveMode === "ship" ? "Ship Order" : "Split Shipment"}
+      onClose={onClose}
+    >
       <form onSubmit={handleSubmit} className={styles.form}>
         {order && (
           <div style={{ fontSize: "0.85rem" }}>
@@ -222,8 +229,9 @@ export function SplitShipmentDialog({
               <thead>
                 <tr>
                   <th>SKU</th>
-                  <th>Req</th>
+                  <th>Ordered</th>
                   <th>Shipped</th>
+                  <th>Outstanding</th>
                   <th>On-Hand</th>
                   <th>Inbound</th>
                   <th>BO</th>
@@ -243,11 +251,12 @@ export function SplitShipmentDialog({
                       <td>#{ln.sku_id}</td>
                       <td>{ln.requested_qty}</td>
                       <td>{ln.shipped_qty}</td>
+                      <td>{getOutstandingUnits(ln)}</td>
                       <td>{oh}</td>
                       <td>{inb}</td>
                       <td>{ln.plan?.backordered_qty ?? 0}</td>
                       <td>
-                        <strong>{oh}</strong>
+                        <strong>{getReadyToShipUnits(ln)}</strong>
                       </td>
                     </tr>
                   );

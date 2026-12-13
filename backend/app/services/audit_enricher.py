@@ -111,6 +111,8 @@ def enrich_audit_logs(db: Session, rows: list[AuditLog]) -> list[dict[str, Any]]
             link = "/ai"
 
         act_label = ACTION_LABELS.get(r.action, r.action.replace("_", " ").title())
+        if r.action == "ORDER_SHIP" and (r.after_json or {}).get("status") == "PARTIALLY_SHIPPED":
+            act_label = "Partial Dispatch Recorded"
         summary = f"{act_label}: {label}."
         result.append(
             {

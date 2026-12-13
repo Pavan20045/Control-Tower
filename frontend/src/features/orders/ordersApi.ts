@@ -23,6 +23,9 @@ export interface CreateOrderBody {
   lines: { sku_id: number; requested_qty: number; preferred_location_id: number | null }[];
 }
 
+const shipmentTags = (id: number) =>
+  ["orders", { type: "order", id }, "inventory", "exceptions", "atp", "timeline", "audit"] as const;
+
 export const ordersApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getOrders: builder.query<OrderListResponse, OrdersQueryParams>({
@@ -101,15 +104,7 @@ export const ordersApi = baseApi.injectEndpoints({
         body: { version },
         headers: { "Idempotency-Key": idempotencyKey },
       }),
-      invalidatesTags: (_r, _e, { id }) => [
-        "orders",
-        { type: "order", id },
-        "inventory",
-        "exceptions",
-        "atp",
-        "timeline",
-        "audit",
-      ],
+      invalidatesTags: (_r, _e, { id }) => shipmentTags(id),
     }),
     cancelOrder: builder.mutation<
       OrderDetail,
@@ -140,15 +135,7 @@ export const ordersApi = baseApi.injectEndpoints({
         body,
         headers: { "Idempotency-Key": idempotencyKey },
       }),
-      invalidatesTags: (_r, _e, { order_id }) => [
-        "orders",
-        { type: "order", id: order_id },
-        "inventory",
-        "exceptions",
-        "atp",
-        "timeline",
-        "audit",
-      ],
+      invalidatesTags: (_r, _e, { order_id }) => shipmentTags(order_id),
     }),
     reassignLocation: builder.mutation<
       { before: Record<string, unknown>; after: Record<string, unknown> },

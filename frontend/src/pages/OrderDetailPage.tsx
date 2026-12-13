@@ -9,12 +9,16 @@ import { Dialog } from "../components/Dialog";
 import { FormField } from "../components/FormField";
 import { StatusText } from "../components/StatusText";
 import { ViewState } from "../components/ViewState";
-import { useGetSkusQuery } from "../features/catalog/catalogApi";
+import { useGetLocationsQuery, useGetSkusQuery } from "../features/catalog/catalogApi";
 import { selectIsGuest, selectIsPlanner } from "../features/auth/authSlice";
 import { OverrideDateDialog, ReassignDialog } from "../features/orders/LineActionsDialogs";
 import { AddOrderLineDialog, EditOrderLineDialog } from "../features/orders/OrderLineDialogs";
 import { SplitShipmentDialog } from "../features/exceptions/ExceptionDialogs";
-import { getAllowedOrderActions } from "../features/orders/orderSelectors";
+import {
+  getAllowedOrderActions,
+  getOutstandingUnits,
+  getShipmentReadiness,
+} from "../features/orders/orderSelectors";
 import {
   useCancelOrderMutation,
   useConfirmOrderMutation,
@@ -27,7 +31,7 @@ import {
 } from "../features/orders/ordersApi";
 import { SkuTimelinePanel } from "../features/orders/SkuTimelinePanel";
 import { useIdempotentKey } from "../hooks/useIdempotentMutation";
-import type { OrderLineDetail } from "../types/api";
+import type { OrderLineDetail, Shipment } from "../types/api";
 import { parseApiError } from "../utils/errors";
 import { formatDateOnly, formatDateTime, formatNumber } from "../utils/format";
 import styles from "./OrderDetailPage.module.css";
@@ -46,6 +50,7 @@ export function OrderDetailPage() {
     refetch,
   } = useGetOrderQuery(reference ?? skipToken);
   const { data: skus = [] } = useGetSkusQuery();
+  const { data: locations = [] } = useGetLocationsQuery();
   const skuLabel = (id: number) => {
     const s = skus.find((x) => x.id === id);
     return s ? `${s.name} (${s.sku_code})` : `SKU #${id}`;
@@ -74,7 +79,7 @@ export function OrderDetailPage() {
   const [cancelReason, setCancelReason] = useState("");
   const [reassignLineId, setReassignLineId] = useState<number | null>(null);
   const [overrideLineId, setOverrideLineId] = useState<number | null>(null);
-  const [timelineLine, setTimelineLine] = useState<OrderLineDetail | null>(null);
+  const [timelineLineId, setTimelineLineId] = useState<number | null>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
 
   if (reference !== undefined && isFetching && !order)
@@ -99,6 +104,10 @@ export function OrderDetailPage() {
   }
 
   const allowed = getAllowedOrderActions(order.status, isPlanner);
+  const { shippable, canFill } = getShipmentReadiness(order);
+  const shipmentMode = allowed.includes("ship") && canFill ? "ship" : "split";
+  const outstanding = (l: OrderLineDetail) =>
+    order.status === "CANCELED" ? 0 : getOutstandingUnits(l);
 
   const runAction = async (fn: () => Promise<unknown>) => {
     setActionError(null);
@@ -114,7 +123,14 @@ export function OrderDetailPage() {
 
   const columns: Column<OrderLineDetail>[] = [
     { key: "sku", header: "Product", render: (l) => skuLabel(l.sku_id) },
-    { key: "req", header: "Requested", align: "end", render: (l) => formatNumber(l.requested_qty) },
+    { key: "req", header: "Ordered", align: "end", render: (l) => formatNumber(l.requested_qty) },
+    { key: "shipped", header: "Shipped", align: "end", render: (l) => formatNumber(l.shipped_qty) },
+    {
+      key: "outstanding",
+      header: "Outstanding",
+      align: "end",
+      render: (l) => formatNumber(outstanding(l)),
+    },
     {
       key: "alloc",
       header: "Allocated",
@@ -127,7 +143,6 @@ export function OrderDetailPage() {
       align: "end",
       render: (l) => formatNumber(l.plan?.backordered_qty ?? 0),
     },
-    { key: "shipped", header: "Shipped", align: "end", render: (l) => formatNumber(l.shipped_qty) },
     {
       key: "promise",
       header: "Promised",
@@ -167,7 +182,7 @@ export function OrderDetailPage() {
           <button
             type="button"
             onClick={() => {
-              setTimelineLine(l);
+              setTimelineLineId(l.id);
               timelineRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
             }}
           >
@@ -202,19 +217,12 @@ export function OrderDetailPage() {
               )}
             </>
           )}
-          {showShipDialog && (
-            <SplitShipmentDialog
-              open={showShipDialog}
-              orderId={order.id}
-              onClose={() => setShowShipDialog(false)}
-            />
-          )}
         </div>
       ),
     },
   ];
 
-  const activeTimeline = timelineLine ?? order.lines[0] ?? null;
+  const activeTimeline = order.lines.find((l) => l.id === timelineLineId) ?? order.lines[0] ?? null;
   const tlLocs = activeTimeline
     ? Array.from(
         new Set(
@@ -226,6 +234,7 @@ export function OrderDetailPage() {
     : [];
 
   const totalRequested = order.lines.reduce((s, l) => s + l.requested_qty, 0);
+  const totalOutstanding = order.lines.reduce((s, l) => s + outstanding(l), 0);
   const totalShipped = order.lines.reduce((s, l) => s + l.shipped_qty, 0);
   const totalAllocated = order.lines.reduce((s, l) => s + (l.plan?.allocated_qty ?? 0), 0);
   const totalBackordered = order.lines.reduce((s, l) => s + (l.plan?.backordered_qty ?? 0), 0);
@@ -234,6 +243,29 @@ export function OrderDetailPage() {
   const allocPct = totalRequested > 0 ? (totalAllocated / totalRequested) * 100 : 0;
   const boPct = totalRequested > 0 ? (totalBackordered / totalRequested) * 100 : 0;
   const promisedDate = order.lines.find((l) => l.effective_promise)?.effective_promise ?? null;
+
+  type ShipmentRow = Shipment & { skuId: number };
+  const shipments = order.lines
+    .flatMap((line) =>
+      (line.shipments ?? []).map((shipment) => ({ ...shipment, skuId: line.sku_id })),
+    )
+    .sort((a, b) => b.shipped_at.localeCompare(a.shipped_at) || b.id - a.id);
+  const shipmentColumns: Column<ShipmentRow>[] = [
+    { key: "sku", header: "Product", render: (row) => skuLabel(row.skuId) },
+    { key: "qty", header: "Shipped", align: "end", render: (row) => formatNumber(row.qty) },
+    {
+      key: "warehouse",
+      header: "Dispatch warehouse",
+      render: (row) => {
+        const warehouse = locations.find((entry) => entry.id === row.location_id);
+        return warehouse
+          ? `${warehouse.name} (${warehouse.code})`
+          : `Warehouse #${row.location_id}`;
+      },
+    },
+    { key: "date", header: "Dispatched at", render: (row) => formatDateTime(row.shipped_at) },
+    { key: "actor", header: "Recorded by", render: (row) => row.actor },
+  ];
 
   return (
     <div className={styles.page}>
@@ -248,13 +280,6 @@ export function OrderDetailPage() {
               {order.customer_name} · <StatusText value={order.priority} /> ·{" "}
               <StatusText value={order.status} /> · Risk: {formatNumber(order.order_risk)}
             </p>
-            {showShipDialog && (
-              <SplitShipmentDialog
-                open={showShipDialog}
-                orderId={order.id}
-                onClose={() => setShowShipDialog(false)}
-              />
-            )}
           </div>
         </div>
         <div className={styles.headerDates}>
@@ -272,13 +297,17 @@ export function OrderDetailPage() {
       <div className={styles.kpiGrid}>
         <div className={styles.kpiCard}>
           <div className={styles.kpiVal}>{formatNumber(totalRequested)}</div>
-          <div className={styles.kpiLabel}>Requested</div>
+          <div className={styles.kpiLabel}>Ordered</div>
         </div>
         <div className={styles.kpiCard}>
           <div className={styles.kpiVal} style={{ color: "var(--color-success)" }}>
             {formatNumber(totalShipped)}
           </div>
           <div className={styles.kpiLabel}>Shipped</div>
+        </div>
+        <div className={styles.kpiCard}>
+          <div className={styles.kpiVal}>{formatNumber(totalOutstanding)}</div>
+          <div className={styles.kpiLabel}>Outstanding</div>
         </div>
         <div className={styles.kpiCard}>
           <div className={styles.kpiVal} style={{ color: "var(--accent-primary)" }}>
@@ -387,31 +416,16 @@ export function OrderDetailPage() {
             {releasing ? "Releasing..." : "Release"}
           </button>
         )}
-        {(allowed.includes("ship") || allowed.includes("split")) &&
-          (() => {
-            const shippable = order.lines.reduce(
-              (sum, ln) =>
-                sum +
-                ln.allocations
-                  .filter((a) => a.source_type === "ON_HAND")
-                  .reduce((s, a) => s + a.qty, 0),
-              0,
-            );
-            return (
-              <button
-                type="button"
-                disabled={shippable <= 0}
-                title={
-                  shippable <= 0
-                    ? "No physically allocated on-hand inventory eligible for immediate shipment"
-                    : undefined
-                }
-                onClick={() => setShowShipDialog(true)}
-              >
-                {allowed.includes("ship") ? "Ship" : "Split Shipment"}
-              </button>
-            );
-          })()}
+        {(allowed.includes("ship") || allowed.includes("split")) && (
+          <button
+            type="button"
+            disabled={shippable <= 0}
+            title={shippable <= 0 ? "No allocated on-hand stock ready to ship" : undefined}
+            onClick={() => setShowShipDialog(true)}
+          >
+            {shipmentMode === "ship" ? "Ship" : "Split Shipment"}
+          </button>
+        )}
         {isPlanner &&
           ["DRAFT", "CONFIRMED", "FULFILLING", "PARTIALLY_SHIPPED"].includes(order.status) && (
             <button type="button" onClick={() => setAddLineOpen(true)}>
@@ -423,21 +437,7 @@ export function OrderDetailPage() {
             Cancel Order
           </button>
         )}
-        {showShipDialog && (
-          <SplitShipmentDialog
-            open={showShipDialog}
-            orderId={order.id}
-            onClose={() => setShowShipDialog(false)}
-          />
-        )}
       </div>
-      {showShipDialog && (
-        <SplitShipmentDialog
-          open={showShipDialog}
-          orderId={order.id}
-          onClose={() => setShowShipDialog(false)}
-        />
-      )}
 
       {actionError && (
         <p className={styles.errorBanner} role="alert">
@@ -451,6 +451,23 @@ export function OrderDetailPage() {
         getRowKey={(l) => l.id}
         caption="Order Lines"
       />
+
+      <section aria-labelledby="shipment-history-heading">
+        <h2 id="shipment-history-heading">Shipment history</h2>
+        <p>
+          Completed dispatches are historical. The timeline below uses current stock and demand.
+        </p>
+        {shipments.length > 0 ? (
+          <DataTable
+            rows={shipments}
+            columns={shipmentColumns}
+            getRowKey={(shipment) => shipment.id}
+            caption="Completed shipments"
+          />
+        ) : (
+          <p>No completed shipments recorded.</p>
+        )}
+      </section>
 
       {activeTimeline && (
         <div ref={timelineRef}>
@@ -509,13 +526,6 @@ export function OrderDetailPage() {
           >
             {canceling ? "Canceling..." : "Confirm Cancel"}
           </button>
-          {showShipDialog && (
-            <SplitShipmentDialog
-              open={showShipDialog}
-              orderId={order.id}
-              onClose={() => setShowShipDialog(false)}
-            />
-          )}
         </div>
       </Dialog>
 
@@ -541,7 +551,7 @@ export function OrderDetailPage() {
         <SplitShipmentDialog
           open={showShipDialog}
           orderId={order.id}
-          mode={allowed.includes("ship") ? "ship" : "split"}
+          mode={shipmentMode}
           onClose={() => setShowShipDialog(false)}
         />
       )}
@@ -569,7 +579,7 @@ export function OrderDetailPage() {
       >
         <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
           <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--text-muted)" }}>
-            Advisory draft based on current order allocations, promised dates, and exceptions.
+            Advisory draft based on completed shipments, remaining supply, and current risks.
           </p>
           <textarea
             rows={8}

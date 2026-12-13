@@ -1,4 +1,5 @@
 import contextlib
+import json
 from datetime import datetime, timedelta
 from unittest.mock import patch
 
@@ -726,6 +727,115 @@ def test_customer_message_o2001_split_and_stub_fallback(
     assert "Details:" in stub_msg
     assert "BOM-CM" in stub_msg
     assert "R-101" in stub_msg
+
+
+def test_customer_message_uses_recorded_shipment_for_partial_order(
+    client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sku = client.post(
+        "/api/v1/skus",
+        json={"sku_code": "SKU-1007", "name": "Noise-Cancel Headset"},
+        headers={**PLANNER, "Idempotency-Key": "draft-partial-sku"},
+    ).json()
+    loc = client.post(
+        "/api/v1/locations",
+        json={"code": "BOM", "name": "Mumbai DC", "timezone": "Asia/Kolkata"},
+        headers={**PLANNER, "Idempotency-Key": "draft-partial-location"},
+    ).json()
+    stock = client.post(
+        "/api/v1/inventory/adjust",
+        json={
+            "sku_id": sku["id"],
+            "location_id": loc["id"],
+            "delta_qty": 1,
+            "version": 0,
+            "reason": "isolated test stock",
+        },
+        headers={**PLANNER, "Idempotency-Key": "draft-partial-stock"},
+    )
+    assert stock.status_code == 200
+    order = client.post(
+        "/api/v1/orders",
+        json={
+            "order_number": "O-4003",
+            "customer_name": "Demo customer",
+            "priority": "HIGH",
+            "requested_ship_date": "2026-12-15",
+            "lines": [{"sku_id": sku["id"], "requested_qty": 12}],
+        },
+        headers={**PLANNER, "Idempotency-Key": "draft-partial-order"},
+    ).json()
+    order_url = f"/api/v1/orders/{order['id']}"
+    draft_url = f"/api/v1/ai/orders/{order['id']}/customer-message"
+    confirmed = client.post(
+        order_url + "/confirm",
+        json={"version": order["version"]},
+        headers={**PLANNER, "Idempotency-Key": "draft-partial-confirm"},
+    ).json()
+    before = client.post(draft_url, headers=SUPPORT)
+    assert before.status_code == 200
+    assert "ordered 12, shipped 0, outstanding 12" in before.json()["message"]
+    assert "Remaining allocated supply (not shipped): 1 on-hand at BOM" in before.json()["message"]
+    assert "Shipped 1 unit from" not in before.json()["message"]
+
+    released = client.post(
+        order_url + "/release",
+        json={"version": confirmed["version"]},
+        headers={**PLANNER, "Idempotency-Key": "draft-partial-release"},
+    ).json()
+    monkeypatch.setattr(
+        "app.services.order_shipping.now_utc", lambda: datetime(2026, 12, 12, 20, 1)
+    )
+    shipped = client.post(
+        order_url + "/ship",
+        json={
+            "version": released["version"],
+            "lines": [{"line_id": confirmed["lines"][0]["id"], "qty": 1}],
+        },
+        headers={**PLANNER, "Idempotency-Key": "draft-partial-ship"},
+    )
+    assert shipped.status_code == 200
+    assert shipped.json()["status"] == "PARTIALLY_SHIPPED"
+
+    seen: dict[str, object] = {}
+
+    class _UntrustedProvider:
+        name = "stub-live"
+        model = "stub-shipment"
+
+        def complete(self, prompt: str, context: str) -> str:
+            seen.update(json.loads(context))
+            assert "only by shipments" in prompt
+            return '{"tone":"apologetic","message":"12 units shipped in full on 2026-12-18."}'
+
+    for provider in ("mock", "live-stub"):
+        if provider == "live-stub":
+            monkeypatch.setattr(
+                "app.services.ai_summary.get_ai_provider", lambda: _UntrustedProvider()
+            )
+        after = client.post(draft_url, headers=SUPPORT)
+        assert after.status_code == 200
+        answer = after.json()
+        assert answer["advisory_only"] is True
+        message = answer["message"]
+        assert "ordered 12, shipped 1, outstanding 11" in message
+        assert "allocated 0, backordered 11" in message
+        assert "Shipped 1 unit from BOM (Mumbai DC) on 2026-12-13." in message
+        assert "Noise-Cancel Headset (SKU-1007)" in message
+        assert "No confirmed ship date for the outstanding units yet." in message
+        assert "Risk:" in message and "Options:" in message and "Next update:" in message
+        assert "2026-12-18" not in message and "shipped in full" not in message
+    assert seen["order_status"] == "PARTIALLY_SHIPPED"
+    assert seen["totals"] == {
+        "ordered": 12,
+        "shipped": 1,
+        "outstanding": 11,
+        "allocated": 0,
+        "backordered": 11,
+        "canceled": 0,
+    }
+    audit = db_session.scalar(select(AiInteraction).where(AiInteraction.provider == "stub-live"))
+    assert audit is not None and audit.prompt_version == "customer_message_v2"
 
 
 def test_shortage_insights_scoped_exceptions_and_fulfilling(client: TestClient) -> None:

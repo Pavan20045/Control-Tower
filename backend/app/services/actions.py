@@ -23,6 +23,7 @@ from app.schemas.actions import (
 from app.schemas.orders import OrderShipRequest
 from app.services.audit import record_audit
 from app.services.exceptions import refresh_exceptions
+from app.services.order_shipping import SplitShipmentAudit
 from app.services.orders import OrderService
 from app.services.planning import _load_sku_inputs, recompute_skus
 
@@ -225,6 +226,7 @@ class PlannerActionService:
             )
 
         svc = OrderService(self.db)
+        split_audit = SplitShipmentAudit(reason=data.reason, previous_status=order.status)
         current_version = order.version
         if order.status == OrderStatus.CONFIRMED:
             rel = svc.release_order(order.id, current_version, user=user)
@@ -232,16 +234,10 @@ class PlannerActionService:
             current_version = rel.version
 
         shipped = svc.ship_order(
-            order.id, OrderShipRequest(version=current_version, lines=None), user=user
-        )
-        record_audit(
-            self.db,
+            order.id,
+            OrderShipRequest(version=current_version, lines=None),
             user=user,
-            action="ACTION_SPLIT_SHIPMENT",
-            entity_type="order",
-            entity_id=order.id,
-            after_json={"status": shipped.status.value},
-            reason=data.reason,
+            split_audit=split_audit,
         )
         return {"order_id": shipped.id, "status": shipped.status.value, "version": shipped.version}
 

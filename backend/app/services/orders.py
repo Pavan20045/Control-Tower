@@ -19,7 +19,7 @@ from app.schemas.orders import (
 )
 from app.services.audit import record_audit
 from app.services.order_queries import fetch_order_detail
-from app.services.order_shipping import execute_ship_order
+from app.services.order_shipping import SplitShipmentAudit, execute_ship_order
 from app.services.order_state import assert_transition
 from app.services.planning import recompute_skus
 
@@ -223,9 +223,16 @@ class OrderService:
             recompute_skus(self.db, [ln.sku_id for ln in lines])
         return order
 
-    def ship_order(self, order_id: int, data: OrderShipRequest, user: User) -> Order:
+    def ship_order(
+        self,
+        order_id: int,
+        data: OrderShipRequest,
+        user: User,
+        *,
+        split_audit: SplitShipmentAudit | None = None,
+    ) -> Order:
         order, lines = self._lock_and_check_order(order_id, data.version)
-        return execute_ship_order(self.db, order, lines, data, user)
+        return execute_ship_order(self.db, order, lines, data, user, split_audit=split_audit)
 
     def add_line(self, order_id: int, data: OrderLineAdd, user: User) -> OrderLine:
         self._validate_refs([data.sku_id], [data.preferred_location_id])

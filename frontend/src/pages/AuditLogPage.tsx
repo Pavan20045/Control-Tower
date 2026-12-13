@@ -50,6 +50,9 @@ const FIELD_LABELS: Record<string, string> = {
   on_hand_qty: "On-Hand Quantity",
   requested_qty: "Requested Quantity",
   shipped_qty: "Shipped Quantity",
+  order_number: "Order Number",
+  shipped_total: "Total Shipped",
+  remaining_total: "Outstanding Quantity",
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -103,6 +106,33 @@ function activityBadgeClass(action: string): string {
   return `${styles.badge} ${styles.badgeOrder}`;
 }
 
+interface ShipmentAuditLine {
+  sku_code: string;
+  product_name: string;
+  warehouse_code: string;
+  warehouse_name: string;
+  shipped_qty: number;
+  previous_shipped_qty: number;
+  new_shipped_qty: number;
+  remaining_qty: number;
+}
+
+function readShipmentLines(payload: Record<string, unknown> | null): ShipmentAuditLine[] {
+  const lines = payload?.shipment_lines;
+  if (!Array.isArray(lines)) return [];
+  return lines.filter(
+    (line): line is ShipmentAuditLine =>
+      line !== null &&
+      typeof line === "object" &&
+      ["sku_code", "product_name", "warehouse_code", "warehouse_name"].every(
+        (key) => typeof line[key] === "string",
+      ) &&
+      ["shipped_qty", "previous_shipped_qty", "new_shipped_qty", "remaining_qty"].every(
+        (key) => typeof line[key] === "number",
+      ),
+  );
+}
+
 function buildDiffRows(
   before: Record<string, unknown> | null,
   after: Record<string, unknown> | null,
@@ -117,6 +147,7 @@ function buildDiffRows(
       const next = after?.[k];
       const changed = JSON.stringify(prev) !== JSON.stringify(next);
       return {
+        key: k,
         field: FIELD_LABELS[k] ?? k.replace(/_/g, " "),
         prev: formatVal(prev, prevPresent),
         next: formatVal(next, nextPresent),
@@ -192,8 +223,11 @@ export function AuditLogPage() {
                       {rows.map((a: AuditLogItem) => {
                         const isExpanded = expandedId === a.id;
                         const dt = formatDateParts(a.created_at);
+                        const shipmentLines = isExpanded ? readShipmentLines(a.after_json) : [];
                         const diffRows = isExpanded
-                          ? buildDiffRows(a.before_json, a.after_json, showUnchanged)
+                          ? buildDiffRows(a.before_json, a.after_json, showUnchanged).filter(
+                              (row) => shipmentLines.length === 0 || row.key !== "shipment_lines",
+                            )
                           : [];
                         const isAdverse = a.action.includes("CANCEL");
                         return (
@@ -263,6 +297,50 @@ export function AuditLogPage() {
                                         </div>
                                       )}
                                     </div>
+                                    {shipmentLines.length > 0 && (
+                                      <div>
+                                        <strong>Recorded dispatch</strong>
+                                        <div className={styles.tableWrap}>
+                                          <table className={styles.diffTable}>
+                                            <caption>Shipment quantities</caption>
+                                            <thead>
+                                              <tr>
+                                                <th scope="col">Product</th>
+                                                <th scope="col">Warehouse</th>
+                                                <th scope="col">Dispatched</th>
+                                                <th scope="col">Shipped before</th>
+                                                <th scope="col">Shipped after</th>
+                                                <th scope="col">Outstanding</th>
+                                              </tr>
+                                            </thead>
+                                            <tbody>
+                                              {shipmentLines.map((line, index) => (
+                                                <tr
+                                                  key={
+                                                    line.sku_code +
+                                                    ":" +
+                                                    line.warehouse_code +
+                                                    ":" +
+                                                    index
+                                                  }
+                                                >
+                                                  <td>
+                                                    {line.product_name} ({line.sku_code})
+                                                  </td>
+                                                  <td>
+                                                    {line.warehouse_name} ({line.warehouse_code})
+                                                  </td>
+                                                  <td>{line.shipped_qty}</td>
+                                                  <td>{line.previous_shipped_qty}</td>
+                                                  <td>{line.new_shipped_qty}</td>
+                                                  <td>{line.remaining_qty}</td>
+                                                </tr>
+                                              ))}
+                                            </tbody>
+                                          </table>
+                                        </div>
+                                      </div>
+                                    )}
                                     <div>
                                       <div
                                         style={{

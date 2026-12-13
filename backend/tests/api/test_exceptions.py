@@ -429,16 +429,145 @@ def test_override_promised_date_keeps_allocation_and_resolves_late(client: TestC
     assert client.get("/api/v1/exceptions", headers=PLANNER).json() == []
 
 
+def _partial_shipment_snapshot(
+    client: TestClient, order_id: object
+) -> tuple[list[dict[str, object]], dict[str, object]]:
+    detail = client.get(f"/api/v1/orders/{order_id}", headers=PLANNER)
+    assert detail.status_code == 200
+    assert detail.json()["status"] == "PARTIALLY_SHIPPED"
+    line = detail.json()["lines"][0]
+    assert line["requested_qty"] == 6
+    assert line["shipped_qty"] == 4
+    assert len(line["shipments"]) == 1
+    assert line["shipments"][0]["qty"] == 4
+    logs = client.get(
+        "/api/v1/audit-logs",
+        params={"entity_type": "order", "entity_id": str(order_id)},
+        headers=PLANNER,
+    )
+    assert logs.status_code == 200
+    return list(logs.json()), dict(line["shipments"][0])
+
+
+def _assert_partial_audit(
+    event: dict[str, object],
+    shipment: dict[str, object],
+    order_number: str,
+    code: str,
+    previous_status: str,
+    reason: str | None,
+) -> None:
+    assert event["actor"] == shipment["actor"]
+    assert event["created_at"] == shipment["shipped_at"]
+    assert event["reason"] == reason
+    assert event["before_json"] == {
+        "order_number": order_number,
+        "status": previous_status,
+        "shipped_total": 0,
+        "remaining_total": 6,
+    }
+    assert event["after_json"] == {
+        "order_number": order_number,
+        "status": "PARTIALLY_SHIPPED",
+        "shipped_total": 4,
+        "remaining_total": 2,
+        "shipment_lines": [
+            {
+                "sku_code": f"SKU-{code}",
+                "product_name": f"SKU-{code}",
+                "warehouse_code": f"LOC-{code}",
+                "warehouse_name": f"LOC-{code}",
+                "shipped_qty": 4,
+                "previous_shipped_qty": 0,
+                "new_shipped_qty": 4,
+                "remaining_qty": 2,
+            }
+        ],
+    }
+
+
 def test_split_shipment_ships_available_and_leaves_remainder(client: TestClient) -> None:
     sku_id, _ = _seed_sku_loc(client, "SPL", 4)
     o = _make_confirmed_order(client, "ORD-SPL", sku_id, 6)
-    res = client.post(
-        "/api/v1/actions/split-shipment",
-        json={"order_id": o["id"], "order_version": 2, "reason": "Ship partial"},
-        headers={**PLANNER, "Idempotency-Key": "act-spl"},
-    )
+    payload = {"order_id": o["id"], "order_version": 2, "reason": "Ship partial"}
+    headers = {**PLANNER, "Idempotency-Key": "act-spl"}
+    res = client.post("/api/v1/actions/split-shipment", json=payload, headers=headers)
     assert res.status_code == 200
     assert res.json()["status"] == "PARTIALLY_SHIPPED"
+    assert (
+        client.post("/api/v1/actions/split-shipment", json=payload, headers=headers).json()
+        == res.json()
+    )
+
+    logs, shipment = _partial_shipment_snapshot(client, o["id"])
+    ship_logs = [event for event in logs if event["action"] == "ORDER_SHIP"]
+    split_logs = [event for event in logs if event["action"] == "ACTION_SPLIT_SHIPMENT"]
+    assert len(ship_logs) == len(split_logs) == 1
+    _assert_partial_audit(ship_logs[0], shipment, "ORD-SPL", "SPL", "FULFILLING", "Ship partial")
+    _assert_partial_audit(split_logs[0], shipment, "ORD-SPL", "SPL", "CONFIRMED", "Ship partial")
+    assert [event["action"] for event in logs].count("ORDER_RELEASE") == 1
+
+
+def test_orders_ship_uses_same_partial_shipment_audit_snapshot(client: TestClient) -> None:
+    sku_id, loc_id = _seed_sku_loc(client, "SHIP", 4)
+    o = _make_confirmed_order(client, "ORD-SHIP", sku_id, 6)
+    released = client.post(
+        f"/api/v1/orders/{o['id']}/release",
+        json={"version": o["version"]},
+        headers={**PLANNER, "Idempotency-Key": "ship-release"},
+    )
+    assert released.status_code == 200
+    res = client.post(
+        f"/api/v1/orders/{o['id']}/ship",
+        json={"version": released.json()["version"]},
+        headers={**PLANNER, "Idempotency-Key": "ship-partial"},
+    )
+    assert res.status_code == 200
+    logs, shipment = _partial_shipment_snapshot(client, o["id"])
+    assert shipment["location_id"] == loc_id
+    ship_logs = [event for event in logs if event["action"] == "ORDER_SHIP"]
+    assert len(ship_logs) == 1
+    _assert_partial_audit(
+        ship_logs[0], shipment, "ORD-SHIP", "SHIP", "FULFILLING", None
+    )
+    assert "ACTION_SPLIT_SHIPMENT" not in [event["action"] for event in logs]
+
+    # Restock and finish: previous quantities must come from the persisted partial shipment.
+    refreshed = client.get("/api/v1/inventory", params={"sku_id": sku_id}, headers=PLANNER)
+    assert refreshed.status_code == 200
+    inventory = next(i for i in refreshed.json() if i["location_id"] == loc_id)
+    adjusted = client.post(
+        "/api/v1/inventory/adjust",
+        json={
+            "sku_id": sku_id,
+            "location_id": loc_id,
+            "delta_qty": 2,
+            "reason": "Replenish remaining units",
+            "version": inventory["version"],
+        },
+        headers={**PLANNER, "Idempotency-Key": "ship-restock"},
+    )
+    assert adjusted.status_code == 200
+    current = client.get(f"/api/v1/orders/{o['id']}", headers=PLANNER).json()
+    final = client.post(
+        f"/api/v1/orders/{o['id']}/ship",
+        json={"version": current["version"]},
+        headers={**PLANNER, "Idempotency-Key": "ship-finish"},
+    )
+    assert final.status_code == 200
+    assert final.json()["status"] == "SHIPPED"
+    final_logs = client.get(
+        "/api/v1/audit-logs",
+        params={"entity_type": "order", "entity_id": str(o["id"]), "action": "ORDER_SHIP"},
+        headers=PLANNER,
+    ).json()
+    assert len(final_logs) == 2
+    assert final_logs[0]["before_json"]["shipped_total"] == 4
+    assert final_logs[0]["after_json"]["shipped_total"] == 6
+    assert final_logs[0]["after_json"]["remaining_total"] == 0
+    assert final_logs[0]["after_json"]["shipment_lines"][0]["previous_shipped_qty"] == 4
+    assert final_logs[0]["after_json"]["shipment_lines"][0]["shipped_qty"] == 2
+    assert final_logs[1] == ship_logs[0]
 
 
 def test_actions_require_reason_and_write_audit(client: TestClient) -> None:

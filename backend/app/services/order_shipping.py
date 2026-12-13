@@ -1,3 +1,6 @@
+from dataclasses import dataclass
+from typing import Any
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -5,6 +8,7 @@ from app.core.auth import User
 from app.core.clock import now_utc
 from app.core.errors import ConflictError, UnprocessableError
 from app.engine.types import SourceType
+from app.models.catalog import Location, Sku
 from app.models.orders import Allocation, Order, OrderLine, OrderStatus, Shipment
 from app.models.supply import InventoryBalance, InventoryTxType
 from app.repositories.orders import OrderRepository
@@ -14,12 +18,20 @@ from app.services.audit import record_audit
 from app.services.planning import recompute_skus
 
 
+@dataclass(frozen=True)
+class SplitShipmentAudit:
+    reason: str
+    previous_status: OrderStatus
+
+
 def execute_ship_order(
     db: Session,
     order: Order,
     lines: list[OrderLine],
     data: OrderShipRequest,
     user: User,
+    *,
+    split_audit: SplitShipmentAudit | None = None,
 ) -> Order:
     """Ship on-hand allocated quantities for an order and update status, ledger, and plans."""
     if order.status not in (OrderStatus.FULFILLING, OrderStatus.PARTIALLY_SHIPPED):
@@ -59,6 +71,16 @@ def execute_ship_order(
     if not to_ship:
         raise UnprocessableError("Nothing shippable for this order")
 
+    before_status = order.status.value
+    requested_total = sum(ln.requested_qty for ln in lines)
+    previous_total = sum(ln.shipped_qty for ln in lines)
+    sku_ids = {ln.sku_id for ln, _qty in to_ship}
+    location_ids = {shippable_by_line[ln.id][0].location_id for ln, _qty in to_ship}
+    skus = {sku.id: sku for sku in db.scalars(select(Sku).where(Sku.id.in_(sku_ids)))}
+    locations = {
+        loc.id: loc for loc in db.scalars(select(Location).where(Location.id.in_(location_ids)))
+    }
+    shipment_lines: list[dict[str, Any]] = []
     now = now_utc()
     for ln, qty in to_ship:
         loc_id = shippable_by_line[ln.id][0].location_id
@@ -72,7 +94,21 @@ def execute_ship_order(
                 actor=user.username,
             )
         )
+        previous_shipped = ln.shipped_qty
         ln.shipped_qty += qty
+        sku, location = skus[ln.sku_id], locations[loc_id]
+        shipment_lines.append(
+            {
+                "sku_code": sku.sku_code,
+                "product_name": sku.name,
+                "warehouse_code": location.code,
+                "warehouse_name": location.name,
+                "shipped_qty": qty,
+                "previous_shipped_qty": previous_shipped,
+                "new_shipped_qty": ln.shipped_qty,
+                "remaining_qty": ln.requested_qty - ln.shipped_qty,
+            }
+        )
         bal = db.scalar(
             select(InventoryBalance)
             .where(InventoryBalance.sku_id == ln.sku_id, InventoryBalance.location_id == loc_id)
@@ -96,17 +132,44 @@ def execute_ship_order(
         )
 
     all_shipped = all(ln.shipped_qty == ln.requested_qty for ln in lines)
-    before_status = order.status.value
     order.status = OrderStatus.SHIPPED if all_shipped else OrderStatus.PARTIALLY_SHIPPED
     order.version += 1
+    shipped_total = sum(ln.shipped_qty for ln in lines)
+    before = {
+        "order_number": order.order_number,
+        "status": before_status,
+        "shipped_total": previous_total,
+        "remaining_total": requested_total - previous_total,
+    }
+    after = {
+        "order_number": order.order_number,
+        "status": order.status.value,
+        "shipped_total": shipped_total,
+        "remaining_total": requested_total - shipped_total,
+        "shipment_lines": shipment_lines,
+    }
     record_audit(
         db,
         user=user,
         action="ORDER_SHIP",
         entity_type="order",
         entity_id=order.id,
-        before_json={"status": before_status},
-        after_json={"status": order.status.value},
+        before_json=before,
+        after_json=after,
+        reason=split_audit.reason if split_audit else None,
+        occurred_at=now,
     )
+    if split_audit:
+        record_audit(
+            db,
+            user=user,
+            action="ACTION_SPLIT_SHIPMENT",
+            entity_type="order",
+            entity_id=order.id,
+            before_json={**before, "status": split_audit.previous_status.value},
+            after_json=after,
+            reason=split_audit.reason,
+            occurred_at=now,
+        )
     recompute_skus(db, [ln.sku_id for ln in lines])
     return order

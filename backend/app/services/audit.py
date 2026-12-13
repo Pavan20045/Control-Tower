@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -16,6 +17,8 @@ def record_audit(
     before_json: dict[str, Any] | None = None,
     after_json: dict[str, Any] | None = None,
     reason: str | None = None,
+    *,
+    occurred_at: datetime | None = None,
 ) -> AuditLog:
     """Append an audit_log entry in the caller's active transaction."""
     entry = AuditLog(
@@ -29,5 +32,7 @@ def record_audit(
         after_json=after_json,
         reason=reason,
     )
+    if occurred_at is not None:
+        entry.created_at = occurred_at
     db.add(entry)
     return entry
