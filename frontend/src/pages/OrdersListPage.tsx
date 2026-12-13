@@ -10,6 +10,7 @@ import { StatusText } from "../components/StatusText";
 import { ViewState } from "../components/ViewState";
 import { useReviewerSignIn } from "../features/auth/ReviewerAccess";
 import { selectIsGuest, selectIsPlanner } from "../features/auth/authSlice";
+import { useGetDashboardCountsQuery } from "../features/dashboard/dashboardApi";
 import { CreateOrderDialog } from "../features/orders/CreateOrderDialog";
 import { useGetOrdersQuery } from "../features/orders/ordersApi";
 import { useDebounce } from "../hooks/useDebounce";
@@ -101,15 +102,10 @@ export function OrdersListPage() {
     setSp(next);
   };
 
-  const allOrdersQuery = useGetOrdersQuery({ page: 1, page_size: 100 });
-  const allItems = allOrdersQuery.data?.items ?? [];
-  const totalOrders = allOrdersQuery.data?.total ?? 0;
-  const activeOrders = allItems.filter(
-    (o) =>
-      o.status === "CONFIRMED" || o.status === "FULFILLING" || o.status === "PARTIALLY_SHIPPED",
-  ).length;
-  const draftOrders = allItems.filter((o) => o.status === "DRAFT").length;
-  const shippedOrders = allItems.filter((o) => o.status === "SHIPPED").length;
+  const countsQuery = useGetDashboardCountsQuery();
+  const counts = countsQuery.data;
+  const countLabel = (value: number | undefined) =>
+    value === undefined ? "—" : formatNumber(value);
 
   return (
     <div className={styles.page}>
@@ -132,22 +128,31 @@ export function OrdersListPage() {
         )}
       </div>
 
+      {countsQuery.isError && (
+        <ViewState
+          state={{
+            status: "error",
+            message: "Could not load order totals.",
+            onRetry: countsQuery.refetch,
+          }}
+        />
+      )}
       <div className={styles.kpiGrid}>
         <div className={styles.kpiCard}>
           <div className={styles.kpiLabel}>Total orders</div>
-          <div className={styles.kpiVal}>{formatNumber(totalOrders)}</div>
+          <div className={styles.kpiVal}>{countLabel(counts?.total_orders)}</div>
         </div>
         <div className={styles.kpiCard}>
           <div className={styles.kpiLabel}>Active orders</div>
-          <div className={styles.kpiVal}>{formatNumber(activeOrders)}</div>
+          <div className={styles.kpiVal}>{countLabel(counts?.active_orders)}</div>
         </div>
         <div className={styles.kpiCard}>
           <div className={styles.kpiLabel}>Draft orders</div>
-          <div className={styles.kpiVal}>{formatNumber(draftOrders)}</div>
+          <div className={styles.kpiVal}>{countLabel(counts?.order_status_counts?.DRAFT)}</div>
         </div>
         <div className={styles.kpiCard}>
           <div className={styles.kpiLabel}>Shipped orders</div>
-          <div className={styles.kpiVal}>{formatNumber(shippedOrders)}</div>
+          <div className={styles.kpiVal}>{countLabel(counts?.order_status_counts?.SHIPPED)}</div>
         </div>
       </div>
 

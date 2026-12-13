@@ -4,12 +4,13 @@ import { baseApi } from "../app/baseApi";
 import { store } from "../app/store";
 import { setVerifiedRole } from "../features/auth/authSlice";
 import { auditApi } from "../features/audit/auditApi";
+import { dashboardApi } from "../features/dashboard/dashboardApi";
 import { exceptionsApi } from "../features/exceptions/exceptionsApi";
 import { ordersApi } from "../features/orders/ordersApi";
 import { outboundApi } from "../features/supply/outboundApi";
 
 const orders = ordersApi.endpoints;
-const dashboardOrders = { page: 1, page_size: 100, sort: "risk" };
+const dashboardOrders = { page: 1, page_size: 5, sort: "risk" };
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
@@ -27,6 +28,7 @@ function mockPlanningFetch(conflict: boolean) {
     if (path === "/orders/1" || path === "/orders/by-number") {
       return json({ id: path.endsWith("1") ? 1 : 2, version: revision });
     }
+    if (path === "/dashboard/counts") return json({ total_orders: revision });
     if (path === "/orders") return json({ total: revision });
     if (path === "/outbound") return json({ summary: { total_ready_qty: revision } });
     if (path === "/audit-logs" || path === "/exceptions") return json([{ id: revision }]);
@@ -40,8 +42,9 @@ async function subscribePlanning() {
   const list = store.dispatch(orders.getOrders.initiate(dashboardOrders));
   const queue = store.dispatch(outboundApi.endpoints.getOutbound.initiate({}));
   const exceptions = store.dispatch(exceptionsApi.endpoints.getExceptions.initiate({}));
+  const counts = store.dispatch(dashboardApi.endpoints.getDashboardCounts.initiate());
   const audit = store.dispatch(auditApi.endpoints.getAuditLogs.initiate({}));
-  const subscriptions = [orderA, orderB, list, queue, exceptions, audit];
+  const subscriptions = [orderA, orderB, list, queue, exceptions, audit, counts];
   await Promise.all(subscriptions.map((query) => query.unwrap()));
   return subscriptions;
 }
@@ -60,7 +63,7 @@ describe("planning cache", () => {
       vi.stubGlobal("fetch", fetchMock);
       const subscriptions = await subscribePlanning();
       try {
-        expect(fetchMock).toHaveBeenCalledTimes(6);
+        expect(fetchMock).toHaveBeenCalledTimes(7);
         const mutation = await store.dispatch(
           orders.updateOrder.initiate({ id: 1, body: { version: 1 } }),
         );
@@ -74,7 +77,10 @@ describe("planning cache", () => {
             outboundApi.endpoints.getOutbound.select({})(store.getState()).data?.summary
               .total_ready_qty,
           ).toBe(2);
-          expect(fetchMock).toHaveBeenCalledTimes(13);
+          expect(
+            dashboardApi.endpoints.getDashboardCounts.select()(store.getState()).data?.total_orders,
+          ).toBe(2);
+          expect(fetchMock).toHaveBeenCalledTimes(15);
         });
       } finally {
         subscriptions.forEach((query) => query.unsubscribe());
