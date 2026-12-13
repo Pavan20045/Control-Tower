@@ -1,4 +1,7 @@
+from argparse import ArgumentParser
+from collections.abc import Sequence
 from datetime import datetime, time, timedelta
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
@@ -32,6 +35,7 @@ from app.services.inventory import InventoryService
 from app.services.orders import OrderService
 from app.services.supply import SupplyService
 from scripts.sample_data import LOCATIONS, ORDERS, RECEIPTS, SKUS
+from scripts.seed_backup import require_local_seed_target, verify_seed_target, write_seed_backup
 from scripts.seed_suppliers import seed_demo_suppliers
 
 SEED_USER = User(username="seed", role=Role.PLANNER)
@@ -50,7 +54,7 @@ def reset_database(db: Session, engine: Engine) -> None:
 
 def seed_database(db: Session, engine: Engine) -> None:
     """Reset and seed development/test data through the service layer."""
-    if settings.environment != "development":
+    if settings.environment != "development" or settings.render:
         raise RuntimeError(f"Refusing to seed when environment={settings.environment!r}")
 
     reset_database(db, engine)
@@ -215,9 +219,56 @@ def seed_database(db: Session, engine: Engine) -> None:
     db.commit()
 
 
-def main() -> None:
-    with SessionLocal() as db:
-        seed_database(db, default_engine)
+def _seed_args() -> ArgumentParser:
+    parser = ArgumentParser(description="Reseed a verified local development demo database.")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--original-only", action="store_true", help="Seed original operational cases (default)."
+    )
+    modes.add_argument(
+        "--with-history", action="store_true", help="Also generate synthetic demand history."
+    )
+    parser.add_argument(
+        "--days", type=int, default=360, help="Completed historical days (default 360)."
+    )
+    parser.add_argument("--random-seed", type=int, default=2045)
+    parser.add_argument(
+        "--confirm-database", help="Exact local target database name; required for existing data."
+    )
+    parser.add_argument(
+        "--backup-dir", type=Path, default=Path(__file__).resolve().parents[2] / ".seed-backups"
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    """Run the guarded local seed command, backing up before any destructive step."""
+    parser = _seed_args()
+    args = parser.parse_args(argv)
+    if not 1 <= args.days <= 365:
+        parser.error("--days must be between 1 and 365")
+    try:
+        target = require_local_seed_target(default_engine)
+        if args.confirm_database is not None and args.confirm_database != target:
+            raise RuntimeError("--confirm-database does not match the selected local database")
+        populated = verify_seed_target(default_engine, target)
+        if (populated or args.with_history) and args.confirm_database != target:
+            raise RuntimeError(f"Reseeding {target} requires --confirm-database {target}")
+        if populated:
+            backup = write_seed_backup(default_engine, target, args.backup_dir)
+            print(f"Verified logical backup saved to {backup}.", flush=True)
+        with SessionLocal() as db:
+            seed_database(db, default_engine)
+            if args.with_history:
+                from scripts.seed_historical_demand import append_historical_demand
+
+                count = append_historical_demand(
+                    db, as_of=today_business(), days=args.days, seed=args.random_seed
+                )
+                db.commit()
+                print(f"Added {count:,} synthetic historical orders.")
+    except RuntimeError as exc:
+        parser.exit(1, str(exc) + "\n")
     print("Seeded development database successfully.")
 
 

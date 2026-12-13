@@ -14,11 +14,14 @@ export interface DemandPoint {
   quantity: number;
 }
 
+export type HistoryProvenance = "synthetic_demo" | "mixed" | "operational" | "none";
+
 export interface DemandForecast extends ForecastScope {
   as_of: string;
   timezone: string;
   uom: string | null;
   status: "ready" | "insufficient_data";
+  history_provenance?: HistoryProvenance;
   history: DemandPoint[];
   forecast: DemandPoint[];
   forecast_total: number | null;

@@ -97,6 +97,9 @@ describe("Forecasting", () => {
       expect(screen.getByRole("img", { name: "Historical and forecast demand" })).toBeVisible();
       expect(screen.getByText("42 each")).toBeVisible();
       expect(screen.getByText(/Validation mean absolute error/)).toBeVisible();
+      expect(
+        screen.queryByRole("complementary", { name: "Forecast history provenance" }),
+      ).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
       await waitFor(() => expect(demand).toHaveBeenCalledTimes(2));
       expect(demand.mock.calls[1][0].toString()).toBe(demand.mock.calls[0][0].toString());
@@ -134,6 +137,28 @@ describe("Forecasting", () => {
     expect(screen.queryByText(/Validation mean absolute error/)).not.toBeInTheDocument();
     expect(screen.getByText("Not enough observed demand.")).toBeVisible();
   });
+
+  it.each([
+    ["synthetic_demo", "Synthetic demo history"],
+    ["mixed", "Mixed operational and synthetic demo history"],
+  ] as const)(
+    "discloses %s demand and does not present MAE as real-world accuracy",
+    async (provenance, label) => {
+      mockForecast(() => Response.json({ ...sample(), history_provenance: provenance }));
+      renderForecasting();
+      await chooseScope();
+      fireEvent.click(screen.getByRole("button", { name: "Generate Forecast" }));
+      expect(await screen.findByText(label)).toBeVisible();
+      expect(
+        screen.getByText(/Do not use them as evidence of real-world forecast accuracy/),
+      ).toBeVisible();
+      expect(
+        screen.getByText(
+          /Demo-inclusive validation mean absolute error.*does not measure real-world accuracy/,
+        ),
+      ).toBeVisible();
+    },
+  );
 
   it.each(["guest", "support"] as const)("blocks direct access for %s", async (role) => {
     const { demand, fetcher } = mockForecast(() => Response.json(sample()));

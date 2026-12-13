@@ -1,6 +1,6 @@
 from collections import defaultdict
 from collections.abc import Sequence
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from statistics import fmean
 
 from sqlalchemy.orm import Session
@@ -16,8 +16,13 @@ from app.engine.forecasting import (
     fit_demand,
 )
 from app.repositories.catalog import LocationRepository, SkuRepository
-from app.repositories.forecasting import DemandHistoryRepository
-from app.schemas.forecasting import DemandForecastResponse, DemandPoint, ForecastReliability
+from app.repositories.forecasting import BookedDemand, DemandHistoryRepository
+from app.schemas.forecasting import (
+    DemandForecastResponse,
+    DemandPoint,
+    ForecastReliability,
+    HistoryProvenance,
+)
 
 LOOKBACK_DAYS = 365
 DAY = timedelta(days=1)
@@ -42,12 +47,10 @@ _NOTES = (
 )
 
 
-def _daily_history(
-    rows: Sequence[tuple[datetime, int]], end: date, timezone: str
-) -> list[DemandPoint]:
+def _daily_history(rows: Sequence[BookedDemand], end: date, timezone: str) -> list[DemandPoint]:
     by_day: dict[date, int] = defaultdict(int)
-    for stamp, qty in rows:
-        by_day[business_date(stamp, timezone)] += qty
+    for row in rows:
+        by_day[business_date(row.stamp, timezone)] += row.quantity
     if not by_day:
         return []
     first = min(by_day)
@@ -58,6 +61,15 @@ def _daily_history(
     ]
 
 
+def _history_provenance(rows: Sequence[BookedDemand]) -> HistoryProvenance:
+    if not rows:
+        return "none"
+    kinds = {row.synthetic_demo for row in rows}
+    if len(kinds) == 2:
+        return "mixed"
+    return "synthetic_demo" if True in kinds else "operational"
+
+
 def _insufficient(horizon: int) -> str:
     return (
         f"This horizon requires at least {max(MIN_HISTORY_DAYS, horizon)} completed calendar days "
@@ -66,7 +78,7 @@ def _insufficient(horizon: int) -> str:
     )
 
 
-def _reliability(fit: ForecastFit) -> ForecastReliability:
+def _reliability(fit: ForecastFit, provenance: HistoryProvenance) -> ForecastReliability:
     if fit.mae is None:
         choice = (
             "The method was selected with chronological validation."
@@ -77,10 +89,15 @@ def _reliability(fit: ForecastFit) -> ForecastReliability:
             message=f"{choice} Independent full-horizon holdouts lack enough demand "
             "observations to report forecast error."
         )
+    scope = (
+        "This score uses qualifying history that includes synthetic demo orders; it is not a "
+        "measure of real-world forecast accuracy."
+        if provenance in {"synthetic_demo", "mixed"}
+        else "Past error does not guarantee future accuracy."
+    )
     return ForecastReliability(
         message="Historical mean absolute error in units per day from later, disjoint, "
-        "full-horizon blocks not used to choose the method. Past error does not guarantee "
-        "future accuracy.",
+        f"full-horizon blocks not used to choose the method. {scope}",
         validation_points=fit.validation_points,
         mae=round(fit.mae, 2),
     )
@@ -98,7 +115,7 @@ def _apply_fit(
     response.trend = demand_trend(history)
     response.method = fit.method
     response.methodology = _METHOD_NAMES[fit.method]
-    response.reliability = _reliability(fit)
+    response.reliability = _reliability(fit, response.history_provenance)
     return response
 
 
@@ -126,6 +143,7 @@ def forecast_demand(
         as_of=today - DAY,
         timezone=timezone,
         uom=sku.unit_of_measure,
+        history_provenance=_history_provenance(rows),
         history=history,
         forecast=[],
         average_daily_demand=round(fmean(demand), 2) if demand else None,

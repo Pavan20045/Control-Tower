@@ -105,6 +105,7 @@ def test_read_scope_and_order_lifecycle(
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "insufficient_data"
+    assert data["history_provenance"] == "operational"
     assert data["as_of"] == "2026-06-10" and data["timezone"] == "Asia/Kolkata"
     assert data["history"][:2] == [
         {"date": "2026-06-01", "quantity": 15},
@@ -119,15 +120,22 @@ def test_read_scope_and_order_lifecycle(
     assert db_session.scalar(select(func.count(Order.id))) == 10
 
 
+@pytest.mark.parametrize(
+    ("prefix", "provenance"), [("S", "operational"), ("HIST-DEMO-", "synthetic_demo")]
+)
 def test_generated_forecasts_are_advisory_and_role_guarded(
-    client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+    client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    prefix: str,
+    provenance: str,
 ) -> None:
     monkeypatch.setattr(forecasting, "now_utc", lambda: T0)
     monkeypatch.setattr(settings, "demo_supervisor_token", SecretStr("forecast-super-fixture"))
     supervisor = {"Authorization": "Bearer forecast-super-fixture"}
     sku, _, main, _ = _catalog(db_session)
     for day in range(100, 0, -1):
-        _line(db_session, f"S{day}", sku, T0 - timedelta(days=day), order_site=main)
+        _line(db_session, f"{prefix}{day}", sku, T0 - timedelta(days=day), order_site=main)
     db_session.commit()
     params = {"sku_id": sku.id, "location_id": main.id, "horizon_days": 7}
     assert client.get(PATH, params=params).status_code == 401
@@ -137,12 +145,17 @@ def test_generated_forecasts_are_advisory_and_role_guarded(
         assert resp.status_code == 200
         data = resp.json()
         assert data["status"] == "ready"
+        assert data["history_provenance"] == provenance
         assert data["forecast"][0] == {"date": "2026-06-11", "quantity": 12}
         assert data["forecast_total"] == 84
         assert data["average_daily_demand"] == 12
         assert data["trend"] == "stable" and data["uom"] == "each"
         assert data["reliability"]["mae"] == 0
         assert data["reliability"]["validation_points"] == 14
+        if provenance == "synthetic_demo":
+            assert "not a measure of real-world forecast accuracy" in data["reliability"]["message"]
+        else:
+            assert "synthetic demo" not in data["reliability"]["message"]
     assert (
         client.get(PATH, params={**params, "horizon_days": 15}, headers=PLANNER).status_code == 422
     )
@@ -156,3 +169,45 @@ def test_generated_forecasts_are_advisory_and_role_guarded(
         ).status_code
         == 404
     )
+
+
+@pytest.mark.parametrize(
+    ("eligible_order_numbers", "provenance"),
+    [
+        ((), "none"),
+        (("hist-demo-lowercase",), "operational"),
+        (("HIST-DEMO-qualifying",), "synthetic_demo"),
+        (("ORD-qualifying", "HIST-DEMO-qualifying"), "mixed"),
+    ],
+)
+def test_provenance_counts_only_positive_booked_demand_in_scope(
+    client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    eligible_order_numbers: tuple[str, ...],
+    provenance: str,
+) -> None:
+    monkeypatch.setattr(forecasting, "now_utc", lambda: T0)
+    sku, spare, main, other = _catalog(db_session)
+    booked = T0 - timedelta(days=20)
+    _line(db_session, "HIST-DEMO-other-item", spare, booked, order_site=main)
+    _line(db_session, "HIST-DEMO-other-site", sku, booked, order_site=other)
+    _line(db_session, "HIST-DEMO-current-day", sku, T0, order_site=main)
+    _line(
+        db_session, "HIST-DEMO-older-than-lookback", sku, T0 - timedelta(days=366), order_site=main
+    )
+    _line(db_session, "HIST-DEMO-draft", sku, booked, order_site=main, status=OrderStatus.DRAFT)
+    _line(
+        db_session, "HIST-DEMO-canceled", sku, booked, order_site=main, status=OrderStatus.CANCELED
+    )
+    for number in eligible_order_numbers:
+        _line(db_session, number, sku, booked, order_site=main, requested=5)
+    db_session.commit()
+
+    result = client.get(
+        PATH, params={"sku_id": sku.id, "location_id": main.id, "horizon_days": 7}, headers=PLANNER
+    )
+    assert result.status_code == 200
+    data = result.json()
+    assert data["history_provenance"] == provenance
+    assert sum(point["quantity"] for point in data["history"]) == 5 * len(eligible_order_numbers)

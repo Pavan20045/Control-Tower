@@ -230,6 +230,24 @@ Prompt and schema references: [AI design](docs/AI_DESIGN.md), [AI schemas](backe
 - **Known limitations:** one process owns the in-memory AI rate limiter and circuit breaker; hosted reviewer credentials are shared by role rather than individual accounts; free hosting can cold-start and the AI provider can throttle. Review generated text before using it, and do not put sensitive customer data in prompts.
 - **Future scope:** per-line procurement confirmation, partial receiving, receipt-to-PO status synchronization, lead-time-based promising, smaller page components, and broader automated browser coverage.
 
+## Local demand-history demo
+
+The default development seed is still the original operational dataset. The historical mode adds labelled, deterministic **synthetic** demand for forecasting. Run these commands from `backend/`, using a migrated, dedicated loopback MySQL or PostgreSQL demo database:
+
+```bash
+# Original operational dataset on a fresh migrated demo database
+python -m scripts.seed --original-only
+
+# Original dataset plus synthetic history
+python -m scripts.seed --with-history --confirm-database scp_demo --days 360 --random-seed 2045
+```
+
+Replace `scp_demo` with the exact selected database name. The seed **replaces** existing application records. On a populated database, either mode requires `--confirm-database` and first writes a logical SQL backup using `mysqldump` or `pg_dump` on PATH. A failed or empty backup blocks the reset. Backups default to the ignored `.seed-backups/` folder (override with `--backup-dir`); treat them as private. Stop other application writes during backup and reseeding. Do not run this CLI on Render or Supabase.
+
+The default archive spans the 360 completed IST calendar days before the run. Re-running on the same date with seed 2045 produces the same synthetic history. Reserved `HIST-DEMO-` orders and corresponding receipts, dispatches, and audit events are separate from the original 28 orders. Historical receipts fund historical shipments and their ledger closes to zero per SKU and warehouse, preserving the original current balances, plans, and exceptions. Archived drafts and terminal orders remain available in ordinary history and pagination; unfiltered historical totals can increase.
+
+Forecasting labels synthetic and mixed evidence. Historical error measured on synthetic or mixed data is a demonstration, **not evidence of real-world forecast accuracy**. Some SKU and warehouse combinations deliberately remain too sparse or empty to generate a forecast.
+
 ## Sample Data
 - `O-2002`: SKU-1004, 6 on-hand, promised `T`, no exception.
 - `O-2001`: SKU-1004, 4 on-hand + 2 from `R-101`, promised `T+5`, `LATE_PROMISE`.

@@ -1,9 +1,18 @@
+from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.demo_history import HISTORICAL_ORDER_PREFIX
 from app.models.orders import Order, OrderLine, OrderStatus
+
+
+@dataclass(frozen=True)
+class BookedDemand:
+    stamp: datetime
+    quantity: int
+    synthetic_demo: bool
 
 
 class DemandHistoryRepository:
@@ -14,8 +23,8 @@ class DemandHistoryRepository:
 
     def booked_quantities(
         self, sku_id: int, location_id: int, start: datetime, end: datetime
-    ) -> list[tuple[datetime, int]]:
-        """Return eligible booking timestamps and booked quantities from the current snapshot."""
+    ) -> list[BookedDemand]:
+        """Return eligible positive bookings and their provenance from the current snapshot."""
         booking_time = case(
             (OrderLine.created_at > Order.confirmed_at, OrderLine.created_at),
             else_=Order.confirmed_at,
@@ -30,7 +39,7 @@ class DemandHistoryRepository:
         )
         quantity = case((canceled, OrderLine.shipped_qty), else_=OrderLine.requested_qty)
         stmt = (
-            select(booking_time, func.sum(quantity))
+            select(booking_time, func.sum(quantity), Order.order_number)
             .select_from(OrderLine)
             .join(Order, Order.id == OrderLine.order_id)
             .where(
@@ -42,9 +51,12 @@ class DemandHistoryRepository:
                 booking_time >= start,
                 quantity > 0,
             )
-            .group_by(booking_time)
+            # Keep per-order identities separate under case-insensitive database collations.
+            .group_by(booking_time, Order.id, Order.order_number)
             .order_by(booking_time)
         )
         return [
-            (stamp, int(qty)) for stamp, qty in self.db.execute(stmt).tuples() if stamp is not None
+            BookedDemand(stamp, int(qty), order_number.startswith(HISTORICAL_ORDER_PREFIX))
+            for stamp, qty, order_number in self.db.execute(stmt).tuples()
+            if stamp is not None
         ]

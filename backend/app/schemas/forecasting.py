@@ -5,6 +5,8 @@ from pydantic import BaseModel
 
 from app.engine.forecasting import DemandTrend, ForecastMethod
 
+HistoryProvenance = Literal["synthetic_demo", "mixed", "operational", "none"]
+
 
 class DemandPoint(BaseModel):
     date: date
@@ -25,6 +27,7 @@ class DemandForecastResponse(BaseModel):
     timezone: str
     uom: str | None
     status: Literal["ready", "insufficient_data"] = "insufficient_data"
+    history_provenance: HistoryProvenance = "none"
     history: list[DemandPoint]
     forecast: list[DemandPoint]
     forecast_total: float | None = None

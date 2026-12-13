@@ -23,3 +23,5 @@ frontend/dist/
 *.tsbuildinfo
 review.txt
 DeepFabric-Complete-Technical-Documentation.md
+# Private logical backups created by the local seed command
+.seed-backups/

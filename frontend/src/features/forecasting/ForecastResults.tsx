@@ -1,5 +1,6 @@
 import { formatDateOnly, formatNumber, timeZoneLabel } from "../../utils/format";
 import { ForecastChart } from "./ForecastChart";
+import { ForecastProvenance, getDemoProvenance } from "./ForecastProvenance";
 import type { DemandForecast } from "./forecastApi";
 import styles from "./Forecasting.module.css";
 
@@ -29,6 +30,7 @@ export function ForecastResults({
 }) {
   const unit = result.uom?.trim() || "units";
   const ready = result.status === "ready";
+  const demoHistory = getDemoProvenance(result.history_provenance) !== null;
   const showValidation =
     ready && result.reliability.validation_points > 0 && result.reliability.mae !== null;
 
@@ -41,6 +43,7 @@ export function ForecastResults({
           {formatDateOnly(result.as_of.slice(0, 10))} ({timeZoneLabel(result.timezone)})
         </p>
       </div>
+      <ForecastProvenance provenance={result.history_provenance} />
       {!ready && <h3 className={styles.insufficient}>Insufficient historical data</h3>}
       <dl className={styles.metrics}>
         <div>
@@ -68,9 +71,12 @@ export function ForecastResults({
         <p>{result.reliability.message}</p>
         {showValidation && (
           <p>
-            Validation mean absolute error (MAE): {quantity(result.reliability.mae, unit)} across{" "}
-            {formatNumber(result.reliability.validation_points)} historical validation points. This
-            measures historical error, not a confidence interval.
+            {demoHistory ? "Demo-inclusive validation" : "Validation"} mean absolute error (MAE):{" "}
+            {quantity(result.reliability.mae, unit)} across{" "}
+            {formatNumber(result.reliability.validation_points)} historical validation points.{" "}
+            {demoHistory
+              ? "This error includes synthetic demo data and does not measure real-world accuracy."
+              : "This measures historical error, not a confidence interval."}
           </p>
         )}
         {result.notes.length > 0 && (
