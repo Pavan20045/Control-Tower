@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+import { orderDetailPath } from "./orderPaths";
 import { useGetSkuTimelineQuery } from "../catalog/catalogApi";
 import { DataTable, type Column } from "../../components/DataTable";
 import { ViewState } from "../../components/ViewState";
@@ -36,7 +38,16 @@ export function SkuTimelinePanel({
   ).size;
 
   const columns: Column<TimelineEvent>[] = [
-    { key: "reference", header: "Order / Ref", render: (e) => e.reference },
+    {
+      key: "reference",
+      header: "Order / Ref",
+      render: (e) =>
+        e.kind === "ALLOCATION" || e.kind === "BACKORDER" ? (
+          <Link to={orderDetailPath(e.reference)}>{e.reference}</Link>
+        ) : (
+          e.reference
+        ),
+    },
     {
       key: "kind",
       header: "Event",

@@ -1,3 +1,4 @@
+import { orderTimelinePath } from "../features/orders/orderPaths";
 import { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 import { Link, useParams } from "react-router-dom";
@@ -318,7 +319,7 @@ export function LocationDetailPage() {
                           {excRows.map((e) => (
                             <tr key={e.id} style={{ borderTop: "1px solid var(--border-default)" }}>
                               <td style={{ padding: "0.4rem" }}>
-                                <Link to={`/orders/${e.order_id}`}>
+                                <Link to={orderTimelinePath(e.order_number, e.order_id)}>
                                   {e.order_number ?? `Order #${e.order_id}`}
                                 </Link>
                               </td>

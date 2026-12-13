@@ -1,4 +1,5 @@
 from typing import Any
+from urllib.parse import quote, urlencode
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -41,6 +42,13 @@ ACTION_LABELS: dict[str, str] = {
 }
 
 
+def _order_link(order_number: str) -> str:
+    if order_number in (".", ".."):
+        return f"/orders/by-number?{urlencode({'number': order_number})}"
+    by_number = "?by=number" if order_number.isascii() and order_number.isdecimal() else ""
+    return f"/orders/{quote(order_number, safe='')}{by_number}"
+
+
 def enrich_audit_logs(db: Session, rows: list[AuditLog]) -> list[dict[str, Any]]:
     """Batch-resolve business identifiers and deterministic summaries without N+1 queries."""
     if not rows:
@@ -52,6 +60,12 @@ def enrich_audit_logs(db: Session, rows: list[AuditLog]) -> list[dict[str, Any]]
     loc_ids = {r.entity_id for r in rows if r.entity_type == "location"}
     line_ids = {r.entity_id for r in rows if r.entity_type == "order_line"}
 
+    lines = (
+        {ln.id: ln for ln in db.scalars(select(OrderLine).where(OrderLine.id.in_(line_ids)))}
+        if line_ids
+        else {}
+    )
+    order_ids.update(line.order_id for line in lines.values())
     orders = (
         {o.id: o for o in db.scalars(select(Order).where(Order.id.in_(order_ids)))}
         if order_ids
@@ -68,19 +82,13 @@ def enrich_audit_logs(db: Session, rows: list[AuditLog]) -> list[dict[str, Any]]
         if loc_ids
         else {}
     )
-    lines = (
-        {ln.id: ln for ln in db.scalars(select(OrderLine).where(OrderLine.id.in_(line_ids)))}
-        if line_ids
-        else {}
-    )
-
     result: list[dict[str, Any]] = []
     for r in rows:
         label = f"{r.entity_type} #{r.entity_id}"
         link: str | None = None
         if r.entity_type == "order" and r.entity_id in orders:
             label = orders[r.entity_id].order_number
-            link = f"/orders/{r.entity_id}"
+            link = _order_link(label)
         elif r.entity_type == "receipt" and r.entity_id in receipts:
             label = receipts[r.entity_id].receipt_code
             link = f"/supply?tab=receipts&receipt={label}"
@@ -94,8 +102,10 @@ def enrich_audit_logs(db: Session, rows: list[AuditLog]) -> list[dict[str, Any]]
             link = f"/locations/{r.entity_id}"
         elif r.entity_type == "order_line" and r.entity_id in lines:
             ln = lines[r.entity_id]
-            label = f"Order #{ln.order_id} / SKU #{ln.sku_id}"
-            link = f"/orders/{ln.order_id}"
+            order = orders.get(ln.order_id)
+            if order is not None:
+                label = f"Order {order.order_number} / SKU #{ln.sku_id}"
+                link = _order_link(order.order_number)
         elif r.entity_type == "ai_proposal":
             label = f"AI Proposal #{r.entity_id}"
             link = "/ai"

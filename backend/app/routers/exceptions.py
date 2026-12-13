@@ -21,6 +21,7 @@ from app.schemas.actions import (
     SplitShipmentRequest,
 )
 from app.services.actions import PlannerActionService
+from app.services.exceptions import exception_display_messages
 from app.services.idempotency import run_idempotent
 
 router = APIRouter(tags=["exceptions-and-actions"])
@@ -59,7 +60,8 @@ def list_exceptions(
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
-    rows = db.execute(stmt).all()
+    rows = [(exc, order, sku) for exc, order, sku in db.execute(stmt)]
+    messages = exception_display_messages(db, rows)
     return [
         ExceptionItemResponse(
             id=exc.id,
@@ -71,7 +73,7 @@ def list_exceptions(
             type=exc.exception_type,
             severity=exc.severity,
             risk_score=exc.risk_score,
-            message=exc.message,
+            message=messages[exc.id],
             first_detected_at=exc.first_detected_at,
             resolved_at=exc.resolved_at,
         )

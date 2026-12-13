@@ -304,5 +304,5 @@ class SupplyService:
             reason=data.reason,
         )
         recompute_skus(self.db, [receipt.sku_id])
-        flag_canceled_receipt_exceptions(self.db, before_plans, receipt.sku_id)
+        flag_canceled_receipt_exceptions(self.db, before_plans, receipt)
         return receipt

@@ -1,3 +1,4 @@
+import { orderDetailPath } from "../features/orders/orderPaths";
 import { SignInNotice } from "../features/auth/ReviewerAccess";
 import { useSelector } from "react-redux";
 import { selectIsGuest } from "../features/auth/authSlice";
@@ -240,7 +241,7 @@ export function DashboardPage() {
                 {attentionOrders.map((o) => (
                   <tr key={o.id}>
                     <td>
-                      <Link to={`/orders/${o.id}`}>{o.order_number}</Link>
+                      <Link to={orderDetailPath(o.order_number)}>{o.order_number}</Link>
                     </td>
                     <td>{o.customer_name}</td>
                     <td>{o.priority}</td>

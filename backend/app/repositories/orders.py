@@ -33,6 +33,7 @@ class OrderRepository:
         )
 
     def get_by_number(self, order_number: str) -> Order | None:
+        """Look up an exact business identifier, not a partial search or primary key."""
         return self.db.scalar(
             select(Order).where(identifier_matches(self.db, Order.order_number, order_number))
         )

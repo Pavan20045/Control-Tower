@@ -14,9 +14,11 @@ from app.core.auth import (
     require_planner,
 )
 from app.core.database import get_db
+from app.core.errors import NotFoundError
 from app.models.exceptions import ExceptionType
 from app.models.orders import OrderStatus, Priority
 from app.repositories.order_search import DateField, OrderSort, search_orders
+from app.repositories.orders import OrderRepository
 from app.schemas.ai import OrderCommunicationCreate
 from app.schemas.orders import (
     OrderBulkCreate,
@@ -109,13 +111,36 @@ def bulk_create_orders(
     )
 
 
-@router.get("/{order_id}", response_model=OrderDetailResponse)
-def get_order(
-    order_id: int,
+@router.get("/by-number", response_model=OrderDetailResponse)
+def get_order_by_number(
+    number: Annotated[str, Query(min_length=1, max_length=64)],
     db: Annotated[Session, Depends(get_db)],
     _: Annotated[User, Depends(get_demo_reader)],
 ) -> OrderDetailResponse:
-    return OrderService(db).get_order_detail(order_id)
+    return _get_order_by_number(number, db)
+
+
+def _get_order_by_number(number: str, db: Session) -> OrderDetailResponse:
+    order = OrderRepository(db).get_by_number(number)
+    if order is None:
+        raise NotFoundError("Order not found")
+    return OrderService(db).get_order_detail(order.id)
+
+
+@router.get("/{order_reference}", response_model=OrderDetailResponse)
+def get_order(
+    order_reference: str,
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(get_demo_reader)],
+) -> OrderDetailResponse:
+    if len(order_reference) > 64:
+        raise NotFoundError("Order not found")
+    if order_reference.isascii() and order_reference.isdecimal():
+        order_id = int(order_reference)
+        if 0 < order_id <= 2_147_483_647:
+            return OrderService(db).get_order_detail(order_id)
+        raise NotFoundError("Order not found")
+    return _get_order_by_number(order_reference, db)
 
 
 @router.patch("/{order_id}", response_model=OrderDetailResponse)

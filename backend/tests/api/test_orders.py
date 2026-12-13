@@ -683,3 +683,26 @@ def test_patch_requested_ship_date_refreshes_exceptions(client: TestClient) -> N
     ex2_raw = client.get("/api/v1/exceptions?status=open", headers=PLANNER).json()
     ex2 = ex2_raw if isinstance(ex2_raw, list) else ex2_raw.get("rows", [])
     assert any(ex["order_id"] == o["id"] and ex["type"] == "LATE_PROMISE" for ex in ex2), ex2_raw
+
+
+def test_order_detail_public_number_and_legacy_id(client: TestClient) -> None:
+    sku_id, _ = _setup_sku_loc_oh(client)
+    order = _create_order(client, "O-4003", sku_id, 4)
+    old_id = order["id"]
+    numeric_number = _create_order(client, str(old_id), sku_id, 2)
+
+    for path in ("/api/v1/orders/O-4003", f"/api/v1/orders/{old_id}"):
+        response = client.get(path, headers=SUPPORT)
+        assert response.status_code == 200
+        assert response.json()["id"] == old_id
+        assert response.json()["order_number"] == "O-4003"
+
+    numeric_response = client.get(
+        "/api/v1/orders/by-number", params={"number": str(old_id)}, headers=SUPPORT
+    )
+    assert numeric_response.status_code == 200
+    assert numeric_response.json()["id"] == numeric_number["id"]
+
+    unknown = client.get("/api/v1/orders/O-400", headers=SUPPORT)
+    assert unknown.status_code == 404
+    assert unknown.json()["error"]["message"] == "Order not found"

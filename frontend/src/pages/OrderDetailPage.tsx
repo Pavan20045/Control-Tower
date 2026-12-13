@@ -1,7 +1,9 @@
 import { SignInNotice, useReviewerSignIn } from "../features/auth/ReviewerAccess";
 import { useRef, useState } from "react";
 import { useSelector } from "react-redux";
-import { Link, useParams } from "react-router-dom";
+import { skipToken } from "@reduxjs/toolkit/query";
+import { Link, Navigate, useLocation } from "react-router-dom";
+import { orderDetailPath, readOrderReference } from "../features/orders/orderPaths";
 import { DataTable, type Column } from "../components/DataTable";
 import { Dialog } from "../components/Dialog";
 import { FormField } from "../components/FormField";
@@ -31,12 +33,18 @@ import { formatDateOnly, formatDateTime, formatNumber } from "../utils/format";
 import styles from "./OrderDetailPage.module.css";
 
 export function OrderDetailPage() {
-  const { id } = useParams<{ id: string }>();
-  const orderId = Number(id);
+  const location = useLocation();
+  const reference = readOrderReference(location.pathname, location.search);
   const isPlanner = useSelector(selectIsPlanner);
   const isGuest = useSelector(selectIsGuest);
   const signIn = useReviewerSignIn();
-  const { data: order, isLoading, isError, error, refetch } = useGetOrderQuery(orderId);
+  const {
+    currentData: order,
+    isFetching,
+    isError,
+    error,
+    refetch,
+  } = useGetOrderQuery(reference ?? skipToken);
   const { data: skus = [] } = useGetSkusQuery();
   const skuLabel = (id: number) => {
     const s = skus.find((x) => x.id === id);
@@ -55,9 +63,9 @@ export function OrderDetailPage() {
   const [commCopied, setCommCopied] = useState(false);
   const [generateMessage, { isLoading: generatingMsg }] = useGenerateCustomerMessageMutation();
   const [saveCommunication, { isLoading: savingComm }] = useSaveOrderCommunicationMutation();
-  const { data: communications = [] } = useGetOrderCommunicationsQuery(orderId, {
-    skip: isGuest || !Number.isFinite(orderId) || orderId <= 0,
-  });
+  const { data: communications = [] } = useGetOrderCommunicationsQuery(
+    !isGuest && order ? order.id : skipToken,
+  );
   const [cancelOrder, { isLoading: canceling }] = useCancelOrderMutation();
   const { getKey, renewKey } = useIdempotentKey();
 
@@ -69,15 +77,26 @@ export function OrderDetailPage() {
   const [timelineLine, setTimelineLine] = useState<OrderLineDetail | null>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
 
-  if (isLoading) return <ViewState state={{ status: "loading", label: "Loading order..." }} />;
-  if (isError) {
+  if (reference !== undefined && isFetching && !order)
+    return <ViewState state={{ status: "loading", label: "Loading order..." }} />;
+  if (isError && parseApiError(error).status !== 404) {
     return (
       <ViewState
         state={{ status: "error", message: parseApiError(error).message, onRetry: refetch }}
       />
     );
   }
-  if (!order) return <ViewState state={{ status: "empty", title: "Order not found" }} />;
+  if (!order || (isError && parseApiError(error).status === 404)) {
+    return (
+      <>
+        <ViewState state={{ status: "empty", title: "Order not found" }} />
+        <Link to="/orders">Back to orders</Link>
+      </>
+    );
+  }
+  if (reference !== order.order_number) {
+    return <Navigate to={orderDetailPath(order.order_number) + location.hash} replace />;
+  }
 
   const allowed = getAllowedOrderActions(order.status, isPlanner);
 

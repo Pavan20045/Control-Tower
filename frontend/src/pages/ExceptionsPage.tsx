@@ -1,3 +1,4 @@
+import { orderDetailPath } from "../features/orders/orderPaths";
 import { useReviewerSignIn } from "../features/auth/ReviewerAccess";
 import { useState } from "react";
 import { useSelector } from "react-redux";
@@ -84,7 +85,7 @@ export function ExceptionsPage() {
     {
       key: "order",
       header: "Order #",
-      render: (e) => <Link to={`/orders/${e.order_id}`}>{e.order_number}</Link>,
+      render: (e) => <Link to={orderDetailPath(e.order_number)}>{e.order_number}</Link>,
     },
     { key: "customer", header: "Customer", render: (e) => e.customer_name },
     { key: "sku", header: "SKU", render: (e) => e.sku_code },
@@ -105,7 +106,7 @@ export function ExceptionsPage() {
           >
             ✦ Explain
           </button>
-          <Link to={`/orders/${e.order_id}`}>View Order</Link>
+          <Link to={orderDetailPath(e.order_number)}>View Order</Link>
           {isPlanner && e.resolved_at === null && (
             <div className={styles.menuWrap}>
               <button

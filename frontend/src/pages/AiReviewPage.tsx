@@ -1,6 +1,8 @@
 import { SignInNotice } from "../features/auth/ReviewerAccess";
 import { useReducer, useRef, useState } from "react";
 import { useSelector } from "react-redux";
+import { Link } from "react-router-dom";
+import { orderDetailPath } from "../features/orders/orderPaths";
 import { selectRole } from "../features/auth/authSlice";
 import {
   useConfirmProposalMutation,
@@ -429,7 +431,14 @@ export function AiReviewPage() {
                         {ACTION_TITLES[act.type] ?? act.type}
                       </div>
                       <div className={styles.actionReason}>
-                        {act.order_number ? `Order ${act.order_number} · ` : ""}
+                        {act.order_number && (
+                          <>
+                            <Link to={orderDetailPath(act.order_number)}>
+                              Order {act.order_number}
+                            </Link>
+                            {" · "}
+                          </>
+                        )}
                         {act.receipt_code ? `Receipt ${act.receipt_code} · ` : ""}
                         {act.location_code ? `Location ${act.location_code} · ` : ""}
                         {Math.round(act.confidence * 100)}% confidence

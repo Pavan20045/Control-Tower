@@ -1,3 +1,4 @@
+import { readOrderReference } from "../features/orders/orderPaths";
 import { useEffect, useState, type ReactNode } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { NavLink, useLocation } from "react-router-dom";
@@ -196,7 +197,14 @@ export function AppShell({
                     {segs[1] && (
                       <>
                         <span>›</span>
-                        <span className={styles.breadcrumbCurrent}>#{segs[1]}</span>
+                        <span className={styles.breadcrumbCurrent} aria-current="page">
+                          {segs[0] === "orders"
+                            ? (() => {
+                                const ref = readOrderReference(location.pathname, location.search);
+                                return typeof ref === "string" ? ref : "Order details";
+                              })()
+                            : "#" + segs[1]}
+                        </span>
                       </>
                     )}
                   </>

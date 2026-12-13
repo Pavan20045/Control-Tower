@@ -35,9 +35,17 @@ export const ordersApi = baseApi.injectEndpoints({
       },
       providesTags: ["orders"],
     }),
-    getOrder: builder.query<OrderDetail, number>({
-      query: (id) => `/orders/${id}`,
-      providesTags: (_res, _err, id) => [{ type: "order", id }],
+    getOrder: builder.query<OrderDetail, number | string>({
+      query: (reference) =>
+        typeof reference === "number"
+          ? "/orders/" + reference
+          : { url: "/orders/by-number", params: { number: reference } },
+      providesTags: (order, _err, reference) =>
+        order
+          ? [{ type: "order", id: order.id }]
+          : typeof reference === "number"
+            ? [{ type: "order", id: reference }]
+            : [],
     }),
     createOrder: builder.mutation<OrderDetail, { body: CreateOrderBody; idempotencyKey: string }>({
       query: ({ body, idempotencyKey }) => ({

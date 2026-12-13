@@ -1,8 +1,10 @@
 from datetime import date, datetime, timedelta
 
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from app.core.clock import today_business
+from app.models.exceptions import OrderException
 
 PLANNER = {"Authorization": "Bearer planner-token"}
 SUPPORT = {"Authorization": "Bearer support-token"}
@@ -69,6 +71,7 @@ def test_backorder_exception_created_then_resolved_by_new_receipt(client: TestCl
     excs = client.get("/api/v1/exceptions", headers=PLANNER).json()
     assert len(excs) == 1
     assert excs[0]["type"] == "BACKORDER"
+    assert excs[0]["message"] == "Order ORD-BO — SKU-BO (SKU-BO): 5 units backordered."
 
     client.post(
         "/api/v1/receipts",
@@ -85,6 +88,32 @@ def test_backorder_exception_created_then_resolved_by_new_receipt(client: TestCl
     resolved = client.get("/api/v1/exceptions?status=resolved", headers=PLANNER).json()
     assert len(resolved) == 1
     assert resolved[0]["resolved_at"] is not None
+
+
+def test_legacy_exception_messages_keep_history(client: TestClient, db_session: Session) -> None:
+    sku_id, _ = _seed_sku_loc(client, "OLD")
+    _make_confirmed_order(client, "ORD-OLD", sku_id, 25)
+    before = client.get("/api/v1/exceptions", headers=PLANNER).json()[0]
+    row = db_session.get(OrderException, before["id"])
+    assert row is not None
+    row.message = "Line has 25 units backordered."
+    detected = row.first_detected_at
+    db_session.commit()
+
+    opened = client.get("/api/v1/exceptions", headers=PLANNER).json()[0]
+    assert opened["message"] == "Order ORD-OLD — SKU-OLD (SKU-OLD): 25 units backordered."
+    assert opened["first_detected_at"] == before["first_detected_at"]
+
+    row.resolved_at = detected + timedelta(hours=2)
+    db_session.commit()
+    resolved = client.get("/api/v1/exceptions?status=resolved", headers=PLANNER).json()[0]
+    assert resolved["id"] == opened["id"]
+    assert resolved["message"] == opened["message"]
+    assert resolved["first_detected_at"] == opened["first_detected_at"]
+    assert resolved["resolved_at"] is not None
+    db_session.refresh(row)
+    assert row.message == "Line has 25 units backordered."
+    assert row.first_detected_at == detected
 
 
 def test_late_promise_exception_when_promise_after_requested(client: TestClient) -> None:
@@ -105,6 +134,9 @@ def test_late_promise_exception_when_promise_after_requested(client: TestClient)
     _make_confirmed_order(client, "ORD-LP", sku_id, 5, req_date=req)
     excs = client.get("/api/v1/exceptions", headers=PLANNER).json()
     assert [e["type"] for e in excs] == ["LATE_PROMISE"]
+    message = excs[0]["message"]
+    assert message.startswith("Order ORD-LP — SKU-LP (SKU-LP): 5 units requested by ")
+    assert "promised" in message and "R-LP at LOC-LP" in message
 
 
 def test_delayed_receipt_exception_after_eta_moved_later(client: TestClient) -> None:
@@ -133,7 +165,9 @@ def test_delayed_receipt_exception_after_eta_moved_later(client: TestClient) -> 
         headers=PLANNER,
     )
     excs = client.get("/api/v1/exceptions", headers=PLANNER).json()
-    assert any(e["type"] == "DELAYED_RECEIPT" for e in excs)
+    result = next(e for e in excs if e["type"] == "DELAYED_RECEIPT")
+    assert result["message"].startswith("Order ORD-DR — SKU-DR (SKU-DR): 5 units from R-DR")
+    assert "LOC-DR" in result["message"] and "ETA moved from" in result["message"]
 
 
 def test_overdue_receipt_flags_delayed(client: TestClient) -> None:
@@ -176,14 +210,19 @@ def test_canceled_receipt_exception_when_replan_worse(client: TestClient) -> Non
         headers={**PLANNER, "Idempotency-Key": "c-cr"},
     )
     excs = client.get("/api/v1/exceptions", headers=PLANNER).json()
-    assert any(e["type"] == "CANCELED_RECEIPT" for e in excs)
+    result = next(e for e in excs if e["type"] == "CANCELED_RECEIPT")
+    assert result["message"].startswith("Order ORD-CR — SKU-CR (SKU-CR): Receipt R-CR")
+    assert "LOC-CR" in result["message"] and "5 units now backordered" in result["message"]
 
 
 def test_high_priority_shortage_exception(client: TestClient) -> None:
     sku_id, _ = _seed_sku_loc(client, "HP", 2)
     _make_confirmed_order(client, "ORD-HP", sku_id, 5, priority="HIGH")
     excs = client.get("/api/v1/exceptions", headers=PLANNER).json()
-    assert any(e["type"] == "HIGH_PRIORITY_SHORTAGE" for e in excs)
+    result = next(e for e in excs if e["type"] == "HIGH_PRIORITY_SHORTAGE")
+    assert result["message"].startswith("Order ORD-HP — SKU-HP (SKU-HP): High priority: ")
+    assert "2 units allocated on hand" in result["message"]
+    assert "3 units short of on-hand supply" in result["message"]
 
 
 def test_exceptions_resolve_when_order_canceled(client: TestClient) -> None:

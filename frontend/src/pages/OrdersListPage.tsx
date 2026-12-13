@@ -1,3 +1,4 @@
+import { orderDetailPath } from "../features/orders/orderPaths";
 import { useState } from "react";
 import { useSelector } from "react-redux";
 import { Link, useSearchParams } from "react-router-dom";
@@ -22,7 +23,7 @@ const COLUMNS: Column<OrderListItem>[] = [
     key: "order_number",
     header: "Order #",
     render: (o) => (
-      <Link to={`/orders/${o.id}`} className={styles.orderLink}>
+      <Link to={orderDetailPath(o.order_number)} className={styles.orderLink}>
         {o.order_number}
       </Link>
     ),
