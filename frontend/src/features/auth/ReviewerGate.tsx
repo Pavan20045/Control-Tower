@@ -9,6 +9,7 @@ import {
   clearLegacyReviewerCredential,
   endReviewerSession,
   markReviewerSession,
+  ReviewerAttemptLimitError,
   restoreReviewerSession,
   startReviewerSession,
 } from "./reviewerSession";
@@ -65,8 +66,12 @@ export function ReviewerGate({ children, onRoleChange }: Props) {
       restoring.current?.abort();
       setSession(verified);
       setTarget(null);
-    } catch {
-      setError("Could not verify the session. Try again and make sure cookies are enabled.");
+    } catch (error) {
+      setError(
+        error instanceof ReviewerAttemptLimitError
+          ? "Too many sign-in attempts. Wait a minute and try again."
+          : "Could not verify the session. Try again and make sure cookies are enabled.",
+      );
     } finally {
       setPending(false);
     }

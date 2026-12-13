@@ -43,14 +43,19 @@ export async function restoreReviewerSession(signal?: AbortSignal) {
   return readRole(await fetch(apiBaseUrl + "/me", requestOptions(signal)));
 }
 
+export class ReviewerAttemptLimitError extends Error {}
+
 export async function startReviewerSession(credential: string, target: ReviewerRole) {
-  const role = await readRole(
-    await fetch(apiBaseUrl + "/reviewer-session?" + new URLSearchParams({ role: target }), {
+  const response = await fetch(
+    apiBaseUrl + "/reviewer-session?" + new URLSearchParams({ role: target }),
+    {
       ...requestOptions(AbortSignal.timeout(75_000)),
       method: "POST",
       headers: { Authorization: "Bearer " + credential },
-    }),
+    },
   );
+  if (response.status === 429) throw new ReviewerAttemptLimitError();
+  const role = await readRole(response);
   if (role === "guest") return role;
   // A successful credential exchange is not enough: verify the browser kept the cookie.
   const verified = await restoreReviewerSession(AbortSignal.timeout(30_000));
