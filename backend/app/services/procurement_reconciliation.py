@@ -2,8 +2,6 @@
 
 from dataclasses import dataclass
 
-from app.repositories.procurement_receiving import read_linked_receipts
-from app.services.procurement_receiving import status_for_receiving
 from sqlalchemy.orm import Session
 
 from app.core.auth import User
@@ -11,7 +9,9 @@ from app.core.errors import ConflictError, NotFoundError
 from app.models.procurement import PurchaseOrder, PurchaseOrderLine, PurchaseOrderStatus
 from app.models.supply import Receipt, ReceiptStatus
 from app.repositories import procurement_reconciliation as repo
+from app.repositories.procurement_receiving import read_linked_receipts
 from app.services.audit import record_audit
+from app.services.procurement_receiving import status_for_receiving
 
 
 @dataclass(frozen=True)

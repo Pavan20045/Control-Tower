@@ -1,11 +1,11 @@
 """Lookup persisted receiving evidence without posting stock movements."""
 
-from app.repositories.procurement_receiving import lock_purchase_order, po_sku_ids
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.procurement import PurchaseOrder, PurchaseOrderLine
 from app.models.supply import InventoryTransaction, InventoryTxType, ReceiptEvent
+from app.repositories.procurement_receiving import lock_purchase_order, po_sku_ids
 from app.repositories.receipt_evidence import is_receiving_event
 from app.repositories.supply import lock_skus
 
