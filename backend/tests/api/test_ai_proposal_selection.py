@@ -9,7 +9,10 @@ PLANNER = {"Authorization": "Bearer planner-token"}
 
 
 def _post(client: TestClient, path: str, body: dict[str, object], key: str) -> Response:
-    return client.post(f"/api/v1/{path}", json=body, headers={**PLANNER, "Idempotency-Key": key})
+    response: Response = client.post(
+        f"/api/v1/{path}", json=body, headers={**PLANNER, "Idempotency-Key": key}
+    )
+    return response
 
 
 def _create_order(client: TestClient, *, line_count: int) -> None:
