@@ -39,6 +39,8 @@ const ACTION_OPTIONS = [
   { value: "ORDER_UPDATE", label: "Order Updated" },
   { value: "PO_CREATE", label: "Purchase Order Created" },
   { value: "PO_STATUS_CHANGE", label: "Purchase Order Status Changed" },
+  { value: "PO_RECEIVE", label: "Purchase Order Receipt Recorded" },
+  { value: "PO_RECEIPT_ETA", label: "Purchase Order Receipt ETA Updated" },
   { value: "PO_RECEIPT_RECONCILE", label: "Purchase Order Receipt Reconciled" },
   { value: "RECEIPT_IN_TRANSIT", label: "Receipt Marked In Transit" },
   { value: "SKU_CREATE", label: "SKU Created" },
