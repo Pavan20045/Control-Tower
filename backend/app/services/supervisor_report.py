@@ -19,7 +19,7 @@ from app.core.clock import BUSINESS_TIMEZONE, business_date, now_utc
 from app.core.config import settings
 from app.core.errors import NotFoundError
 from app.models.supervisor_report_audit import SupervisorReportAudit
-from app.repositories.supervisor import location_exists, read_receipt_records
+from app.repositories.supervisor import location_exists, read_period_receiving, read_receipt_records
 from app.schemas.supervisor_report import (
     ReportInterpretation,
     ReportSource,
@@ -27,11 +27,11 @@ from app.schemas.supervisor_report import (
 )
 from app.services.ai_summary import ai_limiter
 from app.services.supervisor import DashboardFilters, dashboard_snapshot
+from app.services.supervisor_receipt_facts import receipt_report
 from app.services.supervisor_report_facts import (
     _ISSUE_LIMIT,
     evidence_and_candidates,
     executive_summary,
-    receipt_report,
     report_window,
     scope_notes,
 )
@@ -209,7 +209,12 @@ def generate_report(db: Session, user: User, body: SupervisorReportRequest) -> d
         raise NotFoundError("Warehouse not found")
 
     snapshot = _snapshot(db, body.location_id, start, end)
-    inbound, sources = receipt_report(read_receipt_records(db, body.location_id), start, end)
+    inbound, sources = receipt_report(
+        read_receipt_records(db, body.location_id),
+        read_period_receiving(db, body.location_id, start, end),
+        start,
+        end,
+    )
     evidence, candidates = evidence_and_candidates(snapshot["issues"]["items"], sources)
     safe_facts = _prompt_facts(body, start, end, snapshot, candidates)
     answer, source, model, notice, route, failures = _interpret(

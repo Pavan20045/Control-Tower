@@ -1,10 +1,14 @@
-from sqlalchemy import select
+from datetime import date, datetime, timedelta
+
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.clock import business_midnight_utc
 from app.models.catalog import Location, Sku
 from app.models.exceptions import OrderException
 from app.models.orders import Allocation, LinePlan, Order, OrderLine, Shipment
-from app.models.supply import InventoryBalance, InventoryTransaction, Receipt
+from app.models.supply import InventoryBalance, InventoryTransaction, Receipt, ReceiptEvent
+from app.repositories.receipt_evidence import is_receiving_event
 
 
 def read_catalog(db: Session) -> tuple[dict[int, Location], dict[int, Sku]]:
@@ -61,3 +65,26 @@ def read_receipt_records(
 
 def location_exists(db: Session, location_id: int) -> bool:
     return db.get(Location, location_id) is not None
+
+
+def read_period_receiving(
+    db: Session, location_id: int | None, start: date, end: date
+) -> dict[int, tuple[int, datetime]]:
+    """Aggregate only the receipt credits posted in the selected reporting window."""
+    stmt = (
+        select(
+            ReceiptEvent.receipt_id,
+            func.sum(ReceiptEvent.quantity_received),
+            func.max(ReceiptEvent.created_at),
+        )
+        .join(Receipt, Receipt.id == ReceiptEvent.receipt_id)
+        .where(
+            is_receiving_event(),
+            ReceiptEvent.created_at >= business_midnight_utc(start),
+            ReceiptEvent.created_at < business_midnight_utc(end + timedelta(days=1)),
+        )
+        .group_by(ReceiptEvent.receipt_id)
+    )
+    if location_id is not None:
+        stmt = stmt.where(Receipt.location_id == location_id)
+    return {receipt_id: (int(qty), happened) for receipt_id, qty, happened in db.execute(stmt)}

@@ -228,7 +228,7 @@ Prompt and schema references: [AI design](docs/AI_DESIGN.md), [AI schemas](backe
 
 - **Implemented:** deterministic allocation and ATP, transaction/version guards, idempotent mutations, the two core AI flows, and local procurement and newer AI workflows as described above.
 - **Known limitations:** one process owns the in-memory AI rate limiter and circuit breaker; hosted reviewer credentials are shared by role rather than individual accounts; free hosting can cold-start and the AI provider can throttle. Review generated text before using it, and do not put sensitive customer data in prompts.
-- **Future scope:** per-line procurement confirmation, partial receiving, receipt-to-PO status synchronization, lead-time-based promising, smaller page components, and broader automated browser coverage.
+- **Future scope:** lead-time-based promising, smaller page components, and broader automated browser coverage.
 
 ## Local demand-history demo
 
@@ -341,9 +341,8 @@ The backend compares statistical methods chronologically when the history suppor
 ## Procurement Module — Stretch (beyond the brief)
 
 - **Suppliers & Lead Times**: `/api/v1/suppliers` manages supplier profiles and SKU-specific procurement lead times (`supplier_skus`).
-- **Purchase Orders**: `/api/v1/purchase-orders` supports POs (`DRAFT -> APPROVED -> ORDERED -> SUPPLIER_CONFIRMED; eligible states can be CANCELED`) with optimistic concurrency (`version`) and `Idempotency-Key` protection. Confirming a PO automatically generates linked inbound `Receipt`s via `SupplyService.create_receipt`.
-- **UI**: Accessible from the **Procurement** sidebar entry (`/procurement`) with `Purchase Orders` and `Suppliers` tabs.
-- **Known Limitations**: Receiving a receipt does not update the purchase order status; confirmation applies one quantity and date to all lines; and the UI creates single-line purchase orders.
+- **Purchase Orders**: Create and approve single- or multi-line POs, then record supplier-confirmed quantities and dates. Confirmation generates linked inbound receipts. Use version and idempotency keys for mutations.
+- **Receiving and cancellation**: Receive part of a linked receipt through Supply Management or finish the remaining quantity. Receipt totals, stock, the ledger, PO progress, and audit records are updated together. Cancel only unreceived quantities, with a reason. See [Procurement receiving and repair](docs/PROCUREMENT_RECEIVING.md) for compatibility and the local-only reconciliation procedure.
 
 ### Customer Message Draft & SKU Shortage Insights
 - **Customer Message Draft** (`POST /api/v1/ai/orders/{id}/customer-message`, `prompt_version="customer_message_v1"`): Builds deterministic order facts (line SKU, requested/allocated/backordered, planned location, allocation sources, promised date, open exceptions, risk sentences, options, and next update date). The provider selects tone only; the backend formats shipment claims from recorded facts. Planner and Supervisor can save approved messages in hosted mode; Support saves are allowed only in local development.

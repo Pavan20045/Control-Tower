@@ -8,7 +8,7 @@ from app.engine.types import SourceType
 from app.models.catalog import Location, Sku
 from app.models.exceptions import OrderException
 from app.models.orders import Allocation, LinePlan, Order, OrderLine
-from app.models.supply import InventoryBalance, Receipt
+from app.models.supply import InventoryBalance, Receipt, ReceiptStatus
 from app.repositories import ai_facts as repo
 from app.services.ai_exception_advice import (
     attach_deterministic_summary_data as attach_deterministic_summary_data,
@@ -115,6 +115,14 @@ def _alternate_supply(
     return alt_supply
 
 
+def _receipt_fact_quantity(receipt: Receipt) -> int:
+    if receipt.status == ReceiptStatus.RECEIVED:
+        return receipt.received_qty
+    if receipt.status == ReceiptStatus.CANCELED:
+        return receipt.unreceived_qty
+    return receipt.remaining_qty
+
+
 def _receipt_info(
     sku_receipts: list[Receipt],
     skus: dict[int, Sku],
@@ -132,7 +140,9 @@ def _receipt_info(
                 "receipt_code": r.receipt_code,
                 "sku_code": sku.sku_code if sku else "UNKNOWN",
                 "product_name": sku.name if sku else "Unknown Product",
-                "quantity": r.quantity,
+                "quantity": _receipt_fact_quantity(r),
+                "received_qty": r.received_qty,
+                "remaining_qty": r.remaining_qty,
                 "location": f"{loc.code} — {loc.name}" if loc else "Unknown",
                 "status": r.status.value,
                 "original_arrival_date": orig_d.isoformat(),

@@ -46,7 +46,7 @@ def _recommendation(
             "relevant_receipts": [
                 {
                     "status": receipt.status.value,
-                    "quantity": receipt.quantity,
+                    "quantity": receipt.remaining_qty,
                     "sku_code": sku.sku_code,
                     "receipt_code": receipt.receipt_code,
                     "current_arrival_date": business_date(

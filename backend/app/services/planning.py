@@ -62,7 +62,7 @@ def _load_sku_inputs(
             receipt_code=r.receipt_code,
             sku_id=r.sku_id,
             location_id=r.location_id,
-            qty=r.quantity,
+            qty=r.remaining_qty,
             eta_date=business_date(
                 r.expected_arrival_time, zones.get(r.location_id, BUSINESS_TIMEZONE)
             ),
@@ -72,7 +72,7 @@ def _load_sku_inputs(
             select(Receipt).where(
                 Receipt.sku_id == sku_id,
                 Receipt.status.in_(_AVAILABLE_RECEIPT_STATUSES),
-                Receipt.quantity > 0,
+                Receipt.quantity > Receipt.received_qty,
             )
         )
     ]

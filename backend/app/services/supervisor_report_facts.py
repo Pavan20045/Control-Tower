@@ -1,17 +1,13 @@
-from collections import Counter
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Any
 
-from app.core.clock import business_date
 from app.core.errors import UnprocessableError
-from app.models.catalog import Location, Sku
 from app.models.exceptions import ExceptionType
-from app.models.supply import Receipt, ReceiptStatus
+from app.models.supply import ReceiptStatus
 from app.schemas.supervisor_report import SupervisorReportRequest
-from app.services.supervisor_state import quantities, unit_for, utc_display
+from app.services.supervisor_receipt_facts import RECEIPT_REPORT_LIMIT
 
 _ISSUE_LIMIT = 25
-_RECEIPT_LIMIT = 30
 _CAUSES = {
     ExceptionType.BACKORDER: (
         "The current line plan records a quantity without assigned supply.",
@@ -60,58 +56,6 @@ def report_window(body: SupervisorReportRequest, today: date) -> tuple[date, dat
     elif body.period == "monthly":
         start = today.replace(day=1)
     return start, today
-
-
-def _receipt_entry(
-    receipt: Receipt, warehouse: Location, sku: Sku, happened: datetime | None
-) -> dict[str, Any]:
-    current_eta = receipt.expected_arrival_time
-    return {
-        "receipt_id": receipt.id,
-        "receipt_code": receipt.receipt_code,
-        "warehouse_id": warehouse.id,
-        "warehouse_name": warehouse.name,
-        "status": receipt.status,
-        "qty": receipt.quantity,
-        "uom": unit_for(sku),
-        "expected_at": utc_display(current_eta),
-        "happened_at": utc_display(happened) if happened else None,
-        "link": f"/supply?tab=receipts&receipt_id={receipt.id}",
-    }
-
-
-def receipt_report(
-    records: list[tuple[Receipt, Location, Sku]], start: date, end: date
-) -> tuple[dict[str, Any], dict[tuple[int, int], list[dict[str, Any]]]]:
-    received: Counter[str] = Counter()
-    canceled: Counter[str] = Counter()
-    rows: list[dict[str, Any]] = []
-    sources: dict[tuple[int, int], list[dict[str, Any]]] = {}
-    counts: Counter[ReceiptStatus] = Counter()
-
-    for receipt, warehouse, sku in records:
-        happened = receipt.received_at or receipt.canceled_at
-        entry = _receipt_entry(receipt, warehouse, sku, happened)
-        sources.setdefault((warehouse.id, sku.id), []).append(entry)
-        if happened is None or not start <= business_date(happened) <= end:
-            continue
-        if receipt.status == ReceiptStatus.RECEIVED:
-            received[unit_for(sku)] += receipt.quantity
-        elif receipt.status == ReceiptStatus.CANCELED:
-            canceled[unit_for(sku)] += receipt.quantity
-        else:
-            continue
-        counts[receipt.status] += 1
-        rows.append(entry)
-    return {
-        "received_count": counts[ReceiptStatus.RECEIVED],
-        "canceled_count": counts[ReceiptStatus.CANCELED],
-        "received_by_uom": quantities(received),
-        "canceled_by_uom": quantities(canceled),
-        "receipts": sorted(
-            rows, key=lambda row: (row["happened_at"], row["receipt_id"]), reverse=True
-        )[:_RECEIPT_LIMIT],
-    }, sources
 
 
 def _evidence_for_issue(
@@ -201,7 +145,7 @@ def scope_notes() -> list[str]:
         "events only.",
         "Receipt and shipment events are not counted as new operational actions; "
         "recommendations are advisory only.",
-        f"Up to {_ISSUE_LIMIT} open exceptions and {_RECEIPT_LIMIT} receipt events are shown; "
-        "totals cover all matching records.",
+        f"Up to {_ISSUE_LIMIT} open exceptions and {RECEIPT_REPORT_LIMIT} receipt events "
+        "are shown; totals cover all matching records.",
         "Related receipts share the SKU and warehouse; they do not prove the underlying cause.",
     ]
