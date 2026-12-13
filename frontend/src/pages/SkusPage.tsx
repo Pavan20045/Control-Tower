@@ -55,7 +55,7 @@ export function SkusPage() {
       await createSku({
         sku_code: skuCode.trim(),
         name: name.trim(),
-        uom: uom.trim() || undefined,
+        unit_of_measure: uom.trim() || undefined,
         lead_time_days: leadNum,
         idempotencyKey,
       }).unwrap();

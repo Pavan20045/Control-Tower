@@ -92,14 +92,39 @@ describe("AuditLogPage", () => {
 });
 
 describe("SkusPage UOM field", () => {
-  it("renders optional Unit of Measure input in Create SKU dialog", async () => {
-    const user = userEvent.setup();
-    renderWithProviders(<SkusPage />);
-    await user.click(screen.getByRole("button", { name: /\+ Add SKU/i }));
-    const uomInput = screen.getByLabelText(/Unit of Measure/i);
-    expect(uomInput).toBeInTheDocument();
-    await user.type(uomInput, "box");
-    expect(uomInput).toHaveValue("box");
+  it("submits the optional Unit of Measure using the backend SKU field", async () => {
+    const submitted = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (input instanceof Request && input.method === "POST") {
+          submitted(await input.json());
+          return Response.json({ id: 17 }, { status: 201 });
+        }
+        return Response.json([]);
+      }),
+    );
+    try {
+      const user = userEvent.setup();
+      renderWithProviders(<SkusPage />);
+      await user.click(screen.getByRole("button", { name: /\+ Add SKU/i }));
+      await user.type(screen.getByLabelText(/SKU Code/i), "SKU-UOM");
+      await user.type(screen.getByLabelText(/^Name$/i), "Carton stock");
+      const uomInput = screen.getByLabelText(/Unit of Measure/i);
+      await user.type(uomInput, "box");
+      expect(uomInput).toHaveValue("box");
+      await user.click(screen.getByRole("button", { name: /Create SKU/i }));
+      await waitFor(() =>
+        expect(submitted).toHaveBeenCalledWith({
+          sku_code: "SKU-UOM",
+          name: "Carton stock",
+          unit_of_measure: "box",
+          lead_time_days: 0,
+        }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
