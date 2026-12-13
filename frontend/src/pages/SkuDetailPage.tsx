@@ -84,7 +84,7 @@ export function SkuDetailPage() {
   const locs = locsQuery.data ?? [];
   const invRows = invQuery.data ?? [];
   const recRows = recQuery.data ?? [];
-  const exceptionCount = exceptionCounts.data?.by_sku[skuId] ?? 0;
+  const exceptionCount = exceptionCounts.data?.by_sku?.[skuId] ?? 0;
   const totalOnHand = invRows.reduce((sum, r) => sum + r.on_hand_qty, 0);
   const locName = (id: number) => {
     const l = locs.find((x) => x.id === id);

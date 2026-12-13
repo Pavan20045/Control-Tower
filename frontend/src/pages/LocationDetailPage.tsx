@@ -70,7 +70,7 @@ export function LocationDetailPage() {
   const skus = skusQuery.data ?? [];
   const invRows = invQuery.data ?? [];
   const recRows = (recQuery.data ?? []).filter((r) => r.location_id === locId);
-  const exceptionCount = exceptionCounts.data?.by_location[locId] ?? 0;
+  const exceptionCount = exceptionCounts.data?.by_location?.[locId] ?? 0;
   const stockedCount = invRows.filter((i) => i.on_hand_qty > 0).length;
   const activeRecCount = recRows.filter(
     (r) => r.status === "PLANNED" || r.status === "IN_TRANSIT",

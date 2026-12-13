@@ -78,7 +78,7 @@ export function LocationsPage() {
     (r) => r.status === "PLANNED" || r.status === "IN_TRANSIT",
   ).length;
   const riskLocs = exceptionCounts.data
-    ? Object.keys(exceptionCounts.data.by_location).length
+    ? Object.keys(exceptionCounts.data.by_location ?? {}).length
     : "—";
 
   const filteredSkus = skus.filter(
