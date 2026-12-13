@@ -67,6 +67,7 @@ def adjust_inventory(
         payload=payload,
         status_code=200,
         action=_action,
+        reserve_before_action=True,
     )
 
 
@@ -192,6 +193,7 @@ def receive_receipt(
         payload=payload,
         status_code=200,
         action=_action,
+        reserve_before_action=True,
     )
 
 

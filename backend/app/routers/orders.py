@@ -216,6 +216,7 @@ def ship_order(
         payload=payload,
         status_code=200,
         action=_action,
+        reserve_before_action=True,
     )
 
 
