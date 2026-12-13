@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.models.audit import AuditLog
 from app.models.procurement import PurchaseOrder, PurchaseOrderLine, PurchaseOrderStatus
 from app.models.supply import InventoryTransaction, ReceiptEvent
-from tests.api.test_procurement import _new_multi_sku_po, _transition, headers_for
+from test_procurement import _new_multi_sku_po, _transition, headers_for
 
 
 def _po(client: TestClient) -> dict[str, Any]:

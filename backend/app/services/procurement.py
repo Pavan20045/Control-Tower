@@ -242,7 +242,7 @@ class ProcurementService:
             raise ConflictError("Cannot cancel a fully received purchase order")
         assert_po_receipts_consistent(self.db, po)
         supply = SupplyService(self.db)
-        canceled = []
+        canceled: list[dict[str, int | None]] = []
         for line in po.lines:
             receipt = receipts[line.receipt_id] if line.receipt_id is not None else None
             if receipt is None or receipt.remaining_qty == 0:
