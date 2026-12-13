@@ -148,8 +148,10 @@
 
   :global(body:has([data-print-warehouse-report])) :global(*:has([data-print-warehouse-report])) {
     display: block !important;
+    position: static !important;
     width: auto !important;
     height: auto !important;
+    max-height: none !important;
     overflow: visible !important;
     padding: 0 !important;
     margin: 0 !important;
@@ -181,4 +183,41 @@
   .report a {
     text-decoration: underline;
   }
+}
+
+.summary {
+  display: grid;
+  gap: 0.4rem;
+  margin-block: 0.75rem;
+}
+
+.summary h3 {
+  font-size: 1rem;
+}
+
+.summaryStatus,
+.findings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+}
+
+.summaryStatus {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.findings {
+  margin: 0;
+  padding-inline-start: 1.2rem;
+}
+
+.reportDialog > div > [role="dialog"] {
+  width: min(58rem, 100%);
+  max-height: min(90vh, 90dvh);
+  overscroll-behavior: contain;
+}
+
+.printContainer {
+  display: none;
 }

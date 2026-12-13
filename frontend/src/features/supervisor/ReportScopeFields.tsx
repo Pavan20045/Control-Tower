@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Select } from "../../components/Select";
 import { FormField } from "../../components/FormField";
 import type { LocationOption, ReportPeriod } from "./supervisorApi";
@@ -10,6 +11,19 @@ const periods: { value: ReportPeriod; label: string }[] = [
   { value: "custom", label: "Custom date range" },
 ];
 
+type Props = {
+  locations: LocationOption[];
+  period: ReportPeriod;
+  warehouse?: number;
+  from: string;
+  to: string;
+  setPeriod: (value: ReportPeriod) => void;
+  setWarehouse: (value?: number) => void;
+  setFrom: (value: string) => void;
+  setTo: (value: string) => void;
+  actions?: ReactNode;
+};
+
 export function ReportScopeFields({
   locations,
   period,
@@ -20,27 +34,10 @@ export function ReportScopeFields({
   setWarehouse,
   setFrom,
   setTo,
-}: {
-  locations: LocationOption[];
-  period: ReportPeriod;
-  warehouse?: number;
-  from: string;
-  to: string;
-  setPeriod: (value: ReportPeriod) => void;
-  setWarehouse: (value?: number) => void;
-  setFrom: (value: string) => void;
-  setTo: (value: string) => void;
-}) {
+  actions,
+}: Props) {
   return (
     <div className={styles.filters}>
-      <FormField id="report-period" label="Report period">
-        <Select
-          id="report-period"
-          value={period}
-          options={periods}
-          onChange={(value) => setPeriod(value as ReportPeriod)}
-        />
-      </FormField>
       <FormField id="report-warehouse" label="Report warehouse">
         <Select
           id="report-warehouse"
@@ -55,9 +52,18 @@ export function ReportScopeFields({
           ]}
         />
       </FormField>
+      <FormField id="report-period" label="Report period">
+        <Select
+          id="report-period"
+          value={period}
+          options={periods}
+          onChange={(value) => setPeriod(value as ReportPeriod)}
+        />
+      </FormField>
       {period === "custom" && (
         <ReportDateFields from={from} to={to} setFrom={setFrom} setTo={setTo} />
       )}
+      {actions}
     </div>
   );
 }

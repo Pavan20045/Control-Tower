@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WarehouseIntelligenceReport } from "../features/supervisor/WarehouseIntelligenceReport";
 import type { WarehouseReport } from "../features/supervisor/supervisorApi";
@@ -135,17 +135,26 @@ describe("Warehouse intelligence report", () => {
       target: { value: "2026-12-13" },
     });
     fireEvent.click(generate);
-    expect(await screen.findByText("Deterministic rules (not live AI)")).toBeInTheDocument();
-    expect(screen.getByText(response.notice!)).toBeInTheDocument();
-    expect(screen.getByText(/10:00 AM IST/)).toBeInTheDocument();
-    expect(screen.getByText(/09:59 AM IST/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "View evidence receipt R-101" })).toHaveAttribute(
-      "href",
-      "/supply?tab=receipts&receipt_id=9",
-    );
+    expect(await screen.findByText("Check stock for uncovered demand.")).toBeInTheDocument();
+    const summary = screen.getByRole("region", { name: "Report summary" });
+    expect(within(summary).getByText(/Generated successfully/)).toBeInTheDocument();
+    expect(within(summary).getByText(/10:00 AM IST/)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /Recommended Corrective Actions/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "View Full Report" }));
+    const dialog = screen.getByRole("dialog", { name: "AI Warehouse Intelligence Report" });
+    expect(within(dialog).getByText("Deterministic rules (not live AI)")).toBeInTheDocument();
+    expect(within(dialog).getByText(response.notice!)).toBeInTheDocument();
+    expect(within(dialog).getByText(/09:59 AM IST/)).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: /Recommended Corrective Actions/ }),
+      within(dialog).getByRole("link", { name: "View evidence receipt R-101" }),
+    ).toHaveAttribute("href", "/supply?tab=receipts&receipt_id=9");
+    expect(
+      within(dialog).getByRole("heading", { name: /Recommended Corrective Actions/ }),
     ).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(calls).toHaveLength(1);
     expect(calls[0].request.method).toBe("POST");
     expect(calls[0].body).toEqual({
       period: "custom",
@@ -153,11 +162,59 @@ describe("Warehouse intelligence report", () => {
       date_from: "2026-12-08",
       date_to: "2026-12-13",
     });
-    fireEvent.click(screen.getByRole("button", { name: "Regenerate report" }));
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate Report" }));
     await waitFor(() => expect(calls).toHaveLength(2));
     expect(calls[0].request.headers.get("Idempotency-Key")).not.toEqual(
       calls[1].request.headers.get("Idempotency-Key"),
     );
+  });
+
+  it("prints the complete saved report without opening a dialog or fetching again", async () => {
+    const fetcher = vi.fn(async () => Response.json(response));
+    vi.stubGlobal("fetch", fetcher);
+    const print = vi.spyOn(window, "print").mockImplementation(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(document.querySelector("[data-print-warehouse-report]")).toHaveTextContent(
+        "Recommended Corrective Actions",
+      );
+    });
+    try {
+      renderWithProviders(<WarehouseIntelligenceReport locations={[location]} />, {
+        role: "supervisor",
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Open Warehouse Intelligence Report" }));
+      fireEvent.click(screen.getByRole("button", { name: "Generate report" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Download PDF" }));
+      expect(print).toHaveBeenCalledOnce();
+      expect(fetcher).toHaveBeenCalledOnce();
+      fireEvent(window, new Event("afterprint"));
+      expect(document.querySelector("[data-print-warehouse-report]")).toBeNull();
+      expect(screen.getByText("Check stock for uncovered demand.")).toBeInTheDocument();
+    } finally {
+      print.mockRestore();
+    }
+  });
+
+  it("keeps the last successful report if regeneration fails or the section is collapsed", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(response))
+      .mockResolvedValueOnce(Response.json({ detail: "Report unavailable" }, { status: 503 }));
+    vi.stubGlobal("fetch", fetcher);
+    renderWithProviders(<WarehouseIntelligenceReport locations={[location]} />, {
+      role: "supervisor",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Open Warehouse Intelligence Report" }));
+    fireEvent.click(screen.getByRole("button", { name: "Generate report" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Regenerate Report" }));
+    expect(
+      await screen.findByText(/Regeneration failed; previous report retained/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close report" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Warehouse Intelligence Report" }));
+    expect(screen.getByText("Check stock for uncovered demand.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
   it("does not render report controls for Planner", () => {

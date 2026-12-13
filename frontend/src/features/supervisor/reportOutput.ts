@@ -31,7 +31,7 @@ export async function copyWarehouseReport(
     await navigator.clipboard.writeText(toText(metadata, notice, sections));
     return "Report copied.";
   } catch {
-    return "Could not copy automatically. Select and copy the report text, or print it as a PDF.";
+    return "Could not copy automatically. Open View Full Report to select the text, or use Download PDF.";
   }
 }
 
