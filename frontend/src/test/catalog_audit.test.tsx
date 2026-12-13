@@ -76,8 +76,7 @@ describe("AuditLogPage", () => {
         ),
       ).toBe(true),
     );
-    await user.click(screen.getByLabelText(/Activity Type/i));
-    await user.click(screen.getByRole("option", { name: "Order Line Updated" }));
+    await user.selectOptions(screen.getByLabelText(/Activity Type/i), "ORDER_LINE_UPDATE");
     await waitFor(() =>
       expect(
         fetchMock.mock.calls.some(([input]) => {
