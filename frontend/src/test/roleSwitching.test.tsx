@@ -74,4 +74,27 @@ describe("reviewer role switch", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(onChange).toHaveBeenCalledWith("supervisor");
   });
+
+  it("explains sign-in throttling without changing the active role", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ role: "planner" }))
+        .mockResolvedValueOnce(
+          new Response(null, { status: 429, headers: { "Retry-After": "60" } }),
+        ),
+    );
+    const onChange = vi.fn();
+    renderWithProviders(<ProfileHarness onChange={onChange} />);
+    fireEvent.click(screen.getByRole("button", { name: "Planner" }));
+    fireEvent.click(screen.getByRole("button", { name: "Support" }));
+    fireEvent.change(screen.getByLabelText("Support password"), {
+      target: { value: "fixture-support" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Too many sign-in attempts");
+    expect(screen.getByRole("button", { name: "Planner" })).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
 });
