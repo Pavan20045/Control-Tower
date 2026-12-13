@@ -35,6 +35,13 @@ class OrderStatus(str, Enum):
     CANCELED = "CANCELED"
 
 
+ACTIVE_ORDER_STATUSES = (
+    OrderStatus.CONFIRMED,
+    OrderStatus.FULFILLING,
+    OrderStatus.PARTIALLY_SHIPPED,
+)
+
+
 class Order(Base):
     """Customer order header."""
 

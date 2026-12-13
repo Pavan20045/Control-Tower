@@ -11,6 +11,7 @@ from app.core.reviewer_sessions import ReviewerSessions, reviewer_cookie_name
 from app.routers import (
     ai,
     auth,
+    dashboard,
     exceptions,
     forecasting,
     health,
@@ -59,6 +60,7 @@ def create_app(config: Settings = settings) -> FastAPI:
     for router in (
         health.router,
         auth.router,
+        dashboard.router,
         skus.router,
         locations.router,
         supply.router,
