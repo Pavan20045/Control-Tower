@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { baseApi } from "../app/baseApi";
 import { store } from "../app/store";
-import { setRole } from "../features/auth/authSlice";
+import { setVerifiedRole } from "../features/auth/authSlice";
 import { AdjustInventoryDialog } from "../features/supply/AdjustInventoryDialog";
 import { SupplyPage } from "../pages/SupplyPage";
 
@@ -18,7 +18,7 @@ beforeEach(() => {
 describe("AdjustInventoryDialog", () => {
   it("prevents negative inventory and requires reason", async () => {
     act(() => {
-      store.dispatch(setRole("planner"));
+      store.dispatch(setVerifiedRole("planner"));
     });
 
     render(
@@ -65,7 +65,7 @@ describe("SupplyPage", () => {
     );
 
     act(() => {
-      store.dispatch(setRole("support"));
+      store.dispatch(setVerifiedRole("support"));
     });
 
     render(
@@ -138,7 +138,7 @@ describe("ReceiptsTab status actions and states", () => {
     );
 
     act(() => {
-      store.dispatch(setRole("planner"));
+      store.dispatch(setVerifiedRole("planner"));
     });
 
     render(
@@ -244,7 +244,7 @@ describe("ReceiptsTab status actions and states", () => {
     );
 
     act(() => {
-      store.dispatch(setRole("planner"));
+      store.dispatch(setVerifiedRole("planner"));
     });
 
     render(

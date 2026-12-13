@@ -20,9 +20,12 @@ describe("Supervisor role navigation and auth client", () => {
     const fetcher = vi.fn().mockImplementation(async () => Response.json({ role: "supervisor" }));
     vi.stubGlobal("fetch", fetcher);
     expect(await restoreReviewerSession()).toBe("supervisor");
-    expect(await startReviewerSession("isolated-fixture-credential")).toBe("supervisor");
+    expect(await startReviewerSession("isolated-fixture-credential", "supervisor")).toBe(
+      "supervisor",
+    );
     expect(fetcher).toHaveBeenCalledTimes(3);
     expect(fetcher.mock.calls[0][1]).toMatchObject({ credentials: "include", cache: "no-store" });
+    expect(fetcher.mock.calls[1][0]).toMatch(/reviewer-session\?role=supervisor$/);
     expect(fetcher.mock.calls[2][0]).toMatch(/\/me$/);
   });
 

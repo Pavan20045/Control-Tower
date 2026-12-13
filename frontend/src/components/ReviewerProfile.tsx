@@ -1,91 +1,83 @@
-import { useState } from "react";
-import { useDispatch } from "react-redux";
-import { hasPlannerAccess, setRole } from "../features/auth/authSlice";
+import { useEffect, useId, useRef, useState } from "react";
+import { roleLabels, reviewerRoles, type ReviewerRole } from "../features/auth/reviewerRoles";
 import type { Role } from "../types/api";
 import styles from "./AppShell.module.css";
 
 type Props = {
   role: Role;
-  onReviewerSignIn?: () => void;
+  onSelectRole?: (target: ReviewerRole) => void;
   onReviewerSignOut?: () => void;
 };
 
-export function ReviewerProfile({ role, onReviewerSignIn, onReviewerSignOut }: Props) {
-  const dispatch = useDispatch();
-  const [roleMenuOpen, setRoleMenuOpen] = useState(false);
-  const roleLabel = {
-    planner: "Planner",
-    support: "Support",
-    supervisor: "Supervisor",
-    guest: "Guest",
-  }[role];
+export function ReviewerProfile({ role, onSelectRole, onReviewerSignOut }: Props) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    function dismiss(event: PointerEvent) {
+      if (!wrap.current?.contains(event.target as Node)) setOpen(false);
+    }
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [open]);
+
+  function choose(action: () => void) {
+    trigger.current?.focus();
+    setOpen(false);
+    action();
+  }
+
   return (
-    <>
-      {onReviewerSignIn ? (
-        <div className={styles.profileWrap}>
-          <span>Read-only demo</span>
-          <button type="button" className={styles.profileBtn} onClick={onReviewerSignIn}>
-            Reviewer sign-in
-          </button>
-        </div>
-      ) : onReviewerSignOut ? (
-        <div className={styles.profileWrap}>
-          <span>{roleLabel}</span>{" "}
-          <button type="button" className={styles.profileBtn} onClick={onReviewerSignOut}>
-            Sign out
-          </button>
-        </div>
-      ) : (
-        <div className={styles.profileWrap}>
-          <button
-            type="button"
-            className={styles.profileBtn}
-            aria-label="Role switcher"
-            aria-expanded={roleMenuOpen}
-            onClick={() => setRoleMenuOpen((o) => !o)}
-          >
-            <span className={styles.avatar}>{role === "planner" ? "P" : "S"}</span>
-            <span>
-              <div style={{ fontSize: "0.86rem", fontWeight: 600 }}>{roleLabel}</div>
-              <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>
-                {hasPlannerAccess(role) ? "Full access" : "Read-only"}
-              </div>
-            </span>
-            <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>▾</span>
-          </button>
-          {roleMenuOpen && (
-            <div className={styles.profileMenu}>
-              <div className={styles.profileMenuLabel}>SWITCH ROLE</div>
-              {(
-                [
-                  ["planner", "Planner", "Full operational access"],
-                  ["support", "Support", "Restricted operational access"],
-                ] as [Role, string, string][]
-              ).map(([val, label, desc]) => (
-                <button
-                  key={val}
-                  type="button"
-                  className={`${styles.profileOption} ${
-                    role === val ? styles.profileOptionActive : ""
-                  }`}
-                  onClick={() => {
-                    dispatch(setRole(val));
-                    setRoleMenuOpen(false);
-                  }}
-                >
-                  <span>
-                    <div style={{ fontWeight: 600, fontSize: "0.86rem" }}>{label}</div>
-                    <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                      {desc}
-                    </div>
-                  </span>
-                  {role === val && <span>✓</span>}
-                </button>
-              ))}
-            </div>
+    <div
+      className={styles.profileWrap}
+      ref={wrap}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+      onKeyDown={(event) => {
+        if (open && event.key === "Escape") {
+          event.stopPropagation();
+          choose(() => undefined);
+        }
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        className={styles.profileBtn}
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {roleLabels[role]} <span aria-hidden="true">▾</span>
+      </button>
+      {open && (
+        <div id={menuId} className={styles.profileMenu} role="group" aria-label="Switch role">
+          {reviewerRoles.map((target) => (
+            <button
+              key={target}
+              type="button"
+              className={`${styles.profileOption} ${role === target ? styles.profileOptionActive : ""}`}
+              aria-current={role === target ? "true" : undefined}
+              onClick={() => choose(() => onSelectRole?.(target))}
+            >
+              {roleLabels[target]} {role === target && <span aria-hidden="true">✓</span>}
+            </button>
+          ))}
+          {role !== "guest" && (
+            <button
+              type="button"
+              className={styles.profileOption}
+              onClick={() => choose(() => onReviewerSignOut?.())}
+            >
+              Sign Out
+            </button>
           )}
         </div>
       )}
-    </>
+    </div>
   );
 }

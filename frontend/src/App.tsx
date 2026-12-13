@@ -4,6 +4,7 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-r
 import { AppShell } from "./components/AppShell";
 import { selectRole } from "./features/auth/authSlice";
 import { SignInNotice } from "./features/auth/ReviewerAccess";
+import { roleHome } from "./features/auth/reviewerRoles";
 import { ReviewerGate } from "./features/auth/ReviewerGate";
 
 const OrdersListPage = lazy(() =>
@@ -54,7 +55,7 @@ function SupervisorRoute() {
     <section aria-labelledby="supervisor-access-heading">
       <h1 id="supervisor-access-heading">Supervisor Dashboard</h1>
       {role === "guest" ? (
-        <SignInNotice>
+        <SignInNotice role="supervisor">
           Sign in with a Supervisor credential to view operational analytics.
         </SignInNotice>
       ) : (
@@ -81,21 +82,12 @@ export function App() {
     if (pathname === "/" || pathname === "/orders") navigate("/supervisor", { replace: true });
   }, [navigate, pathname, role]);
   return (
-    <ReviewerGate
-      onVerifiedSignIn={(verified) => {
-        if (verified === "supervisor") navigate("/supervisor", { replace: true });
-      }}
-    >
-      {(onReviewerSignOut, onReviewerSignIn) => (
-        <AppShell onReviewerSignOut={onReviewerSignOut} onReviewerSignIn={onReviewerSignIn}>
+    <ReviewerGate onRoleChange={(verified) => navigate(roleHome(verified), { replace: true })}>
+      {(onReviewerSignOut, onSelectRole) => (
+        <AppShell onReviewerSignOut={onReviewerSignOut} onSelectRole={onSelectRole}>
           <Suspense fallback={<p>Loading page...</p>}>
             <Routes>
-              <Route
-                path="/"
-                element={
-                  <Navigate to={role === "supervisor" ? "/supervisor" : "/orders"} replace />
-                }
-              />
+              <Route path="/" element={<Navigate to={roleHome(role)} replace />} />
               <Route path="/supervisor" element={<SupervisorRoute />} />
               <Route path="/orders" element={<OrdersListPage />} />
               <Route path="/orders/:orderReference" element={<OrderDetailPage />} />

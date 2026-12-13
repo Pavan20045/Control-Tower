@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from app.core.config import settings
 from app.core.errors import ForbiddenError, UnauthorizedError
-from app.core.reviewer_sessions import SESSION_COOKIE, ReviewerSessions
+from app.core.reviewer_sessions import ReviewerSessions, reviewer_cookie_name
 
 
 class Role(str, Enum):
@@ -41,30 +41,43 @@ _TOKEN_REGISTRY: dict[str, User] = {
 
 def get_bearer_user(authorization: str | None = Header(default=None)) -> User:
     """Validate Bearer token and return the authenticated User."""
-    if not authorization or not authorization.startswith("Bearer "):
-        raise UnauthorizedError("Missing or invalid Authorization header")
-    token = authorization.removeprefix("Bearer ").strip()
+    token = _bearer_token(authorization)
     if settings.local_demo:
         user = _TOKEN_REGISTRY.get(token)
         if user is not None:
             return user
-    elif token not in _TOKEN_REGISTRY and 32 <= len(token) <= 512 and token.isascii():
-        supplied = token.encode("ascii")
-        for secret, role in (
-            (settings.demo_planner_token, Role.PLANNER),
-            (settings.demo_support_token, Role.SUPPORT),
-            (settings.demo_supervisor_token, Role.SUPERVISOR),
-        ):
-            if secret is not None and compare_digest(
-                supplied, secret.get_secret_value().encode("ascii")
-            ):
-                return User(username=f"{role.value}@reviewer.local", role=role)
+    return _configured_reviewer(token)
+
+
+def get_reviewer_user(authorization: str | None = Header(default=None)) -> User:
+    """Exchange configured credentials only, not the legacy local API tokens."""
+    return _configured_reviewer(_bearer_token(authorization))
+
+
+def _bearer_token(authorization: str | None) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise UnauthorizedError("Missing or invalid Authorization header")
+    return authorization.removeprefix("Bearer ").strip()
+
+
+def _configured_reviewer(token: str) -> User:
+    minimum = 1 if settings.local_demo else 32
+    if not (minimum <= len(token) <= 512 and token.isascii() and token not in _TOKEN_REGISTRY):
+        raise UnauthorizedError("Invalid bearer token")
+    supplied = token.encode("ascii")
+    for secret, role in (
+        (settings.demo_planner_token, Role.PLANNER),
+        (settings.demo_support_token, Role.SUPPORT),
+        (settings.demo_supervisor_token, Role.SUPERVISOR),
+    ):
+        if secret is not None and compare_digest(supplied, secret.get_secret_value().encode()):
+            return User(username=f"{role.value}@reviewer.local", role=role)
     raise UnauthorizedError("Invalid bearer token")
 
 
 def require_reviewer_origin(request: Request) -> None:
     # CORS blocks reading a response, not sending a simple cross-site request.
-    if settings.local_demo or request.headers.get("origin") not in settings.allowed_origins:
+    if request.headers.get("origin") not in settings.allowed_origins:
         raise ForbiddenError("Untrusted reviewer session origin")
 
 
@@ -72,11 +85,16 @@ _AUTHENTICATED_ROLES = {Role.PLANNER.value, Role.SUPPORT.value, Role.SUPERVISOR.
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 
+def session_cookie_name() -> str:
+    """Use the hosted cookie unless the server is in explicit local mode."""
+    return reviewer_cookie_name(settings.local_demo)
+
+
 def get_current_user(request: Request, authorization: str | None = Header(default=None)) -> User:
     if authorization is not None:
         return get_bearer_user(authorization)
-    key = request.cookies.get(SESSION_COOKIE)
-    if key is not None and not settings.local_demo:
+    key = request.cookies.get(session_cookie_name())
+    if key is not None:
         if request.method not in _SAFE_METHODS:
             require_reviewer_origin(request)
         sessions: ReviewerSessions = request.app.state.reviewer_sessions
@@ -91,9 +109,8 @@ def get_demo_reader(request: Request, authorization: str | None = Header(default
     """Allow anonymous use only at explicitly opted-in synthetic demo read routes."""
     if (
         authorization is None
-        and SESSION_COOKIE not in request.cookies
+        and session_cookie_name() not in request.cookies
         and settings.public_demo_read_only
-        and not settings.local_demo
     ):
         return User(username="guest@reviewer.local", role=Role.GUEST)
     return get_current_user(request, authorization)

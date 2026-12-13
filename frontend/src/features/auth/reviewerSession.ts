@@ -1,4 +1,5 @@
 import { apiBaseUrl } from "../../app/apiConfig";
+import type { ReviewerRole } from "./reviewerRoles";
 import type { Role } from "../../types/api";
 
 // No credential or session ID is stored in JavaScript. This counter distinguishes
@@ -42,9 +43,9 @@ export async function restoreReviewerSession(signal?: AbortSignal) {
   return readRole(await fetch(apiBaseUrl + "/me", requestOptions(signal)));
 }
 
-export async function startReviewerSession(credential: string) {
+export async function startReviewerSession(credential: string, target: ReviewerRole) {
   const role = await readRole(
-    await fetch(apiBaseUrl + "/reviewer-session", {
+    await fetch(apiBaseUrl + "/reviewer-session?" + new URLSearchParams({ role: target }), {
       ...requestOptions(AbortSignal.timeout(75_000)),
       method: "POST",
       headers: { Authorization: "Bearer " + credential },
@@ -53,7 +54,8 @@ export async function startReviewerSession(credential: string) {
   if (role === "guest") return role;
   // A successful credential exchange is not enough: verify the browser kept the cookie.
   const verified = await restoreReviewerSession(AbortSignal.timeout(30_000));
-  if (role !== verified) throw new Error("Reviewer session cookie not available");
+  if (target !== role || role !== verified)
+    throw new Error("Reviewer session cookie not available");
   return verified;
 }
 

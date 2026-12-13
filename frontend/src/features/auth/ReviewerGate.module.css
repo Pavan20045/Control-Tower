@@ -1,46 +1,19 @@
-.page {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 1rem;
-}
-.card {
-  width: min(100%, 28rem);
-  padding: 1.75rem;
-  border-radius: 16px;
-  color: var(--text-primary);
-  background: var(--bg-elevated, #3e362e);
-  border: 1px solid var(--border, #ac8968);
-}
-.brand {
-  font-weight: 700;
-  color: var(--accent, #ac8968);
-}
-.card form {
+.passwordForm {
   display: grid;
   gap: 0.75rem;
-  margin-top: 1.25rem;
 }
-.card input {
+.passwordForm input {
   width: 100%;
-  padding: 0.7rem;
-  border: 1px solid var(--border, #ac8968);
-  border-radius: 8px;
-  background: var(--bg, #29241f);
-  color: var(--text-primary);
 }
-.card button {
-  justify-self: start;
-  padding: 0.6rem 1rem;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  background: #865d36;
-  color: white;
-  cursor: pointer;
+.passwordForm p {
+  margin: 0;
+  color: var(--status-danger-text, var(--text-primary));
 }
-.card button:disabled {
-  opacity: 0.7;
-  cursor: wait;
+.passwordActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
 }
 
 .accessNotice {

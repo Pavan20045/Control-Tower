@@ -158,24 +158,11 @@
   text-align: left;
 }
 
-.avatar {
-  width: 30px;
-  height: 30px;
-  border-radius: 999px;
-  background: #865d36;
-  color: #ffffff;
-  font-weight: 700;
-  font-size: 0.85rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
 .profileMenu {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  min-width: 240px;
+  width: min(15rem, calc(100vw - 1.5rem));
   background: var(--bg-surface);
   border: 1px solid var(--border-default);
   border-radius: 10px;
@@ -185,14 +172,6 @@
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-}
-
-.profileMenuLabel {
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--text-secondary);
-  padding: 0.25rem 0.5rem;
 }
 
 .profileOption {
@@ -257,6 +236,31 @@
     inset-block: 0;
     inset-inline-start: 0;
     z-index: 50;
+  }
+
+  .topbar {
+    padding-inline: 0.75rem;
+  }
+
+  .topbarLeft {
+    min-width: 0;
+  }
+
+  .topbarRight,
+  .mobileMenuBtn {
+    flex-shrink: 0;
+  }
+
+  .breadcrumb {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .breadcrumb span + span {
+    margin-inline-start: 0.35rem;
   }
 
   .mobileMenuBtn {

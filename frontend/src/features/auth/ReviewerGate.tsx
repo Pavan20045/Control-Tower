@@ -1,10 +1,10 @@
-import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { baseApi } from "../../app/baseApi";
-import { Dialog } from "../../components/Dialog";
 import type { Role } from "../../types/api";
 import { selectRole, setVerifiedRole } from "./authSlice";
 import { ReviewerAccess } from "./ReviewerAccess";
+import { ReviewerPasswordDialog } from "./ReviewerPasswordDialog";
+import type { ReviewerRole } from "./reviewerRoles";
 import {
   clearLegacyReviewerCredential,
   endReviewerSession,
@@ -12,25 +12,22 @@ import {
   restoreReviewerSession,
   startReviewerSession,
 } from "./reviewerSession";
-import styles from "./ReviewerGate.module.css";
 
 type Props = {
-  onVerifiedSignIn?: (role: Role) => void;
-  children: (onSignOut?: () => void, onSignIn?: () => void) => ReactNode;
+  onRoleChange: (role: Role) => void;
+  children: (onSignOut: () => void, onSelectRole: (target: ReviewerRole) => void) => ReactNode;
 };
 
-export function ReviewerGate({ children, onVerifiedSignIn }: Props) {
+export function ReviewerGate({ children, onRoleChange }: Props) {
   const dispatch = useDispatch();
   const role = useSelector(selectRole);
-  const signedIn = role !== "guest";
   const restoring = useRef<AbortController | null>(null);
-  const [prompt, setPrompt] = useState(false);
+  const [target, setTarget] = useState<ReviewerRole | "choose" | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [logoutError, setLogoutError] = useState("");
 
   useEffect(() => {
-    if (import.meta.env.DEV) return;
     clearLegacyReviewerCredential();
     const controller = new AbortController();
     restoring.current = controller;
@@ -39,12 +36,10 @@ export function ReviewerGate({ children, onVerifiedSignIn }: Props) {
       .then((verified) => {
         if (controller.signal.aborted || verified === "guest") return;
         markReviewerSession(true);
-        dispatch(baseApi.util.resetApiState());
         dispatch(setVerifiedRole(verified));
-        setPrompt(false);
       })
       .catch(() => {
-        // Keep the public demo usable when the session is absent or the API is offline.
+        // Public demo access does not depend on restoring a session.
       });
     return () => {
       window.clearTimeout(timeout);
@@ -55,49 +50,42 @@ export function ReviewerGate({ children, onVerifiedSignIn }: Props) {
   function setSession(verified: Role) {
     markReviewerSession(verified !== "guest");
     dispatch(setVerifiedRole(verified));
-    dispatch(baseApi.util.resetApiState());
+    onRoleChange(verified);
   }
 
-  async function verify(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const credential = String(new FormData(form).get("credential") ?? "").trim();
-    form.reset();
-    if (!credential || pending) return;
-    restoring.current?.abort();
+  async function verify(credential: string, nextRole: ReviewerRole) {
     setPending(true);
     setError("");
     try {
-      const verified = await startReviewerSession(credential);
+      const verified = await startReviewerSession(credential, nextRole);
       if (verified === "guest") {
-        setError("That reviewer credential was not accepted.");
+        setError("That password was not accepted for this role.");
         return;
       }
+      restoring.current?.abort();
       setSession(verified);
-      setPrompt(false);
-      onVerifiedSignIn?.(verified);
+      setTarget(null);
     } catch {
-      setError(
-        "Could not verify your session. Please try again and make sure cookies are enabled.",
-      );
+      setError("Could not verify the session. Try again and make sure cookies are enabled.");
     } finally {
       setPending(false);
     }
   }
 
-  if (import.meta.env.DEV) return children();
-
-  function openPrompt() {
+  function openPrompt(nextRole?: ReviewerRole) {
+    if (nextRole === role || pending) return;
     setError("");
-    setPrompt(true);
+    setLogoutError("");
+    setTarget(nextRole ?? "choose");
   }
 
   function closePrompt() {
-    if (!pending) setPrompt(false);
+    if (!pending) setTarget(null);
   }
 
   async function signOut() {
-    if (pending) return;
+    if (pending || role === "guest") return;
+    restoring.current?.abort();
     setPending(true);
     setLogoutError("");
     try {
@@ -113,36 +101,16 @@ export function ReviewerGate({ children, onVerifiedSignIn }: Props) {
   return (
     <ReviewerAccess.Provider value={openPrompt}>
       {logoutError && <p role="alert">{logoutError}</p>}
-      <Fragment key={role}>
-        {children(signedIn ? () => void signOut() : undefined, signedIn ? undefined : openPrompt)}
-      </Fragment>
-      <Dialog open={prompt} title="Reviewer sign-in" onClose={closePrompt}>
-        <div className={styles.card}>
-          <p>
-            Use your Planner, Support, or Supervisor credential. You can browse the demo without
-            signing in.
-          </p>
-          <form onSubmit={verify}>
-            <label htmlFor="reviewer-credential">Reviewer credential</label>
-            <input
-              id="reviewer-credential"
-              name="credential"
-              type="password"
-              autoComplete="off"
-              maxLength={512}
-              required
-              disabled={pending}
-            />
-            {error && <p role="alert">{error}</p>}
-            <button type="submit" disabled={pending}>
-              {pending ? "Checking…" : "Sign in"}
-            </button>
-            <button type="button" onClick={closePrompt} disabled={pending}>
-              Keep browsing
-            </button>
-          </form>
-        </div>
-      </Dialog>
+      <Fragment key={role}>{children(() => void signOut(), openPrompt)}</Fragment>
+      {target && (
+        <ReviewerPasswordDialog
+          role={target === "choose" ? undefined : target}
+          pending={pending}
+          error={error}
+          onVerify={(credential, nextRole) => void verify(credential, nextRole)}
+          onClose={closePrompt}
+        />
+      )}
     </ReviewerAccess.Provider>
   );
 }

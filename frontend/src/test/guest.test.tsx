@@ -8,19 +8,20 @@ import { renderWithProviders } from "./testUtils";
 
 describe("public demo navigation", () => {
   afterEach(() => vi.unstubAllGlobals());
-  it("shows all modules and optional sign-in without a role switcher", () => {
+  it("shows all modules and optional sign-in with a password-free read-only default", () => {
     vi.stubGlobal("localStorage", { getItem: vi.fn(() => null), setItem: vi.fn() });
-    renderWithProviders(<AppShell onReviewerSignIn={vi.fn()}>Demo orders</AppShell>, {
+    renderWithProviders(<AppShell onSelectRole={vi.fn()}>Demo orders</AppShell>, {
       role: "guest",
       route: "/orders",
     });
-    expect(screen.getByText("Read-only demo")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Reviewer sign-in" })).toBeInTheDocument();
+    const roleMenu = screen.getByRole("button", { name: "Read-only demo" });
+    fireEvent.click(roleMenu);
+    expect(screen.getByRole("button", { name: "Supervisor" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Orders" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Procurement" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "AI Planning Studio" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Audit Logs" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Role switcher" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign Out" })).not.toBeInTheDocument();
   });
 
   it("keeps procurement tabs and actions visible, with a sign-in prompt before writes", () => {

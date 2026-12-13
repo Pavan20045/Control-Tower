@@ -8,7 +8,7 @@ A standalone web application for promising ship dates accurately, monitoring ful
 
 **Optional hosted demo (synthetic data):** [Open the demo](https://deepfabric-control-tower.onrender.com) · [Backend health](https://deepfabric-control-tower-api.onrender.com/api/v1/health).
 
-The hosted demo opens without a code and every module stays visible. Use **Reviewer sign-in** when a page or action needs your separate Planner or Support credential. Only synthetic data belongs on the hosted demo. Support can view communication history and generate or copy drafts; saving a draft on the hosted demo requires Planner access. Sign-in stays active across page refreshes in a browser that accepts the secure session cookie. Sessions expire after eight hours, on sign-out, or if the backend restarts; simply sign in again when needed. Keep credentials out of links and public documents. If the free API is waking up, give it a moment to load. Do not confirm changes on the shared demo unless you intend to change its state.
+The hosted demo opens without a code and every module stays visible. Open **Read-only demo** in the top bar and choose Supervisor, Planner, or Support when you need authenticated access. To switch roles, choose the new role in the same menu and enter its password; you do not need to sign out first. Only synthetic data belongs on the hosted demo. Support can view communication history and generate or copy drafts; saving a draft on the hosted demo requires Planner access. Sign-in stays active across page refreshes in a browser that accepts the secure session cookie. Sessions expire after eight hours, on sign-out, or if the backend restarts; simply sign in again when needed. Keep credentials out of links and public documents. If the free API is waking up, give it a moment to load. Do not confirm changes on the shared demo unless you intend to change its state.
 
 Supabase PostgreSQL is an additional hosting option, not a replacement for the assignment's MySQL path. The [hosted deployment runbook](docs/RENDER_HOSTED_DEMO.md) covers Render, TLS, separate database roles, and guarded sample import. The development seed resets local application tables; never run it against the hosted database. Free hosting may start slowly after inactivity, and a live free-tier AI provider may throttle requests. Local mock AI remains the deterministic reviewer fallback.
 
@@ -68,6 +68,8 @@ AI_API_KEY=
 AI_MODEL=gpt-4o-mini
 AI_BASE_URL=https://api.openai.com/v1
 ```
+
+For local browser sign-in, add distinct values for `DEMO_PLANNER_TOKEN`, `DEMO_SUPERVISOR_TOKEN`, and `DEMO_SUPPORT_TOKEN` to the private root `.env` for the roles you need. Use `PUBLIC_DEMO_READ_ONLY=true` only with a synthetic demo database to enable password-free reads. Open `http://localhost:5173` with the default setup; if using another frontend origin, add its exact URL to the backend's `CORS_ORIGINS` JSON list. Never use local demo passwords on a hosted instance.
 
 ### 3. Backend Setup, Migrations & Seed
 ```powershell
@@ -135,7 +137,7 @@ cd frontend && npm run lint && npm run format:check && npm test && npm run build
 ## Architecture & Request Flow
 
 1. **UI -> Redux**: User submits a form; `useIdempotentKey` attaches a UUID `Idempotency-Key` header.
-2. **RTK Query -> API**: The hosted UI exchanges the reviewer credential once for an opaque, HTTP-only session cookie and verifies its role at `/api/v1/me` before restoring access. The API also accepts Bearer authentication; local development uses the existing role-switcher tokens.
+2. **RTK Query -> API**: The UI exchanges the reviewer credential once for an opaque, HTTP-only session cookie and verifies its role at `/api/v1/me` before restoring access. The API also accepts Bearer authentication. The browser uses a session cookie in both local and hosted modes; local browser sign-in requires configured role passwords.
 3. **Validation**: FastAPI + Pydantic validate input; `require_planner` enforces RBAC.
 4. **Transaction & Lock**: Service acquires `SELECT ... FOR UPDATE` on `sku_locks` in ascending `sku_id` order (`READ COMMITTED` isolation), checks `version` (`409` if stale), mutates state, and writes `audit_log`.
 5. **Engine**: `recompute_skus` runs the pure `app/engine/allocation.py`, atomically replaces `line_plans` and `allocations` for the locked SKUs, and refreshes `order_exceptions`.

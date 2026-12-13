@@ -1,10 +1,10 @@
 import { configureStore, createListenerMiddleware } from "@reduxjs/toolkit";
 import { baseApi } from "./baseApi";
-import { authReducer, setRole } from "../features/auth/authSlice";
+import { authReducer, setVerifiedRole } from "../features/auth/authSlice";
 
 const roleChanges = createListenerMiddleware<{ auth: ReturnType<typeof authReducer> }>();
 roleChanges.startListening({
-  actionCreator: setRole,
+  actionCreator: setVerifiedRole,
   effect: (_action, api) => {
     if (api.getOriginalState().auth.role !== api.getState().auth.role) {
       api.dispatch(baseApi.util.resetApiState());

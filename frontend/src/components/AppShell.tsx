@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useSelector } from "react-redux";
 import { NavLink, useLocation } from "react-router-dom";
 import { selectRole } from "../features/auth/authSlice";
+import type { ReviewerRole } from "../features/auth/reviewerRoles";
 import { ReviewerProfile } from "./ReviewerProfile";
 import styles from "./AppShell.module.css";
 
@@ -37,11 +38,11 @@ const NAV_GROUPS = [
 export function AppShell({
   children,
   onReviewerSignOut,
-  onReviewerSignIn,
+  onSelectRole,
 }: {
   children: ReactNode;
   onReviewerSignOut?: () => void;
-  onReviewerSignIn?: () => void;
+  onSelectRole?: (role: ReviewerRole) => void;
 }) {
   const role = useSelector(selectRole);
   const groups =
@@ -257,7 +258,7 @@ export function AppShell({
             </button>
             <ReviewerProfile
               role={role}
-              onReviewerSignIn={onReviewerSignIn}
+              onSelectRole={onSelectRole}
               onReviewerSignOut={onReviewerSignOut}
             />
           </div>

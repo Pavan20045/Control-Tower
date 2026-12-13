@@ -4,7 +4,7 @@ import { Provider } from "react-redux";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { store } from "../app/store";
-import { setRole } from "../features/auth/authSlice";
+import { setVerifiedRole } from "../features/auth/authSlice";
 import { useIdempotentKey } from "../hooks/useIdempotentMutation";
 import { OrdersListPage } from "../pages/OrdersListPage";
 
@@ -36,7 +36,7 @@ describe("OrdersListPage", () => {
     );
 
     act(() => {
-      store.dispatch(setRole("support"));
+      store.dispatch(setVerifiedRole("support"));
     });
 
     render(

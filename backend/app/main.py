@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import Settings, settings
 from app.core.errors import register_error_handlers
 from app.core.logging import RequestIdMiddleware
-from app.core.reviewer_sessions import SESSION_COOKIE, ReviewerSessions
+from app.core.reviewer_sessions import ReviewerSessions, reviewer_cookie_name
 from app.routers import (
     ai,
     auth,
@@ -33,7 +33,7 @@ def create_app(config: Settings = settings) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=config.allowed_origins,
-        allow_credentials=not config.local_demo,
+        allow_credentials=True,
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
     )
@@ -44,7 +44,7 @@ def create_app(config: Settings = settings) -> FastAPI:
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         response = await call_next(request)
-        if SESSION_COOKIE in request.cookies or request.url.path in {
+        if reviewer_cookie_name(config.local_demo) in request.cookies or request.url.path in {
             "/api/v1/me",
             "/api/v1/reviewer-session",
         }:

@@ -2,7 +2,7 @@ import { waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { baseApi } from "../app/baseApi";
 import { store } from "../app/store";
-import { setRole } from "../features/auth/authSlice";
+import { setVerifiedRole } from "../features/auth/authSlice";
 import { auditApi } from "../features/audit/auditApi";
 import { exceptionsApi } from "../features/exceptions/exceptionsApi";
 import { ordersApi } from "../features/orders/ordersApi";
@@ -47,7 +47,7 @@ async function subscribePlanning() {
 }
 
 afterEach(() => {
-  store.dispatch(setRole("planner"));
+  store.dispatch(setVerifiedRole("planner"));
   store.dispatch(baseApi.util.resetApiState());
   vi.unstubAllGlobals();
 });
@@ -82,14 +82,15 @@ describe("planning cache", () => {
     },
   );
 
-  it("clears authorized cached results on a development role change", async () => {
-    const fetchMock = vi.fn(async (request: Request) =>
-      json({ version: request.headers.get("authorization") === "Bearer planner-token" ? 1 : 2 }),
-    );
+  it("clears authorized cached results after a verified role change", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json({ version: 1 }))
+      .mockResolvedValueOnce(json({ version: 2 }));
     vi.stubGlobal("fetch", fetchMock);
     const previous = store.dispatch(orders.getOrder.initiate(1));
     expect(await previous.unwrap()).toMatchObject({ version: 1 });
-    store.dispatch(setRole("support"));
+    store.dispatch(setVerifiedRole("support"));
     expect(orders.getOrder.select(1)(store.getState()).data).toBeUndefined();
     const next = store.dispatch(orders.getOrder.initiate(1));
     expect(await next.unwrap()).toMatchObject({ version: 2 });

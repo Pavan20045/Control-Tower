@@ -4,8 +4,13 @@ from threading import Lock
 from time import monotonic
 
 SESSION_COOKIE = "__Host-deepfabric-reviewer"
+LOCAL_SESSION_COOKIE = "deepfabric-local-reviewer"
 SESSION_TTL_SECONDS = 8 * 60 * 60
 _MAX_SESSIONS = 2048
+
+
+def reviewer_cookie_name(local_demo: bool) -> str:
+    return LOCAL_SESSION_COOKIE if local_demo else SESSION_COOKIE
 
 
 @dataclass(frozen=True)

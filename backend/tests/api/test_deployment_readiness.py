@@ -19,6 +19,7 @@ def hosted(**kwargs: object) -> Settings:
         "cors_origins": [ORIGIN],
         "demo_planner_token": PLANNER,
         "demo_support_token": SUPPORT,
+        "demo_supervisor_token": None,
         **kwargs,
     }
     return Settings.model_validate(args)
