@@ -231,33 +231,15 @@ These workflows separate **physical stock**, **planning commitments**, and **his
 
 Choose a role from the header menu. Planner, Support and Supervisor enter the selected role's configured password, while Guest needs none. The server verifies both the credential and selected role, rejects cross-origin mutations outside its allowed origins, and issues an opaque HTTP-only cookie. The database stores only the cookie hash, role and fixed expiration. On refresh or when another tab changes the role, the app verifies `/api/v1/me` before granting capabilities. A valid session retains the current authorized route; explicit role changes use the appropriate landing page. Successful switching revokes the prior session and clears role-scoped data; failed or canceled switching leaves it alone. The eight-hour expiry is not extended by rechecks. Temporary backend failures do not authorize a guest or revoke a valid session. A browser that blocks the session cookie cannot establish a session; revocation cannot be bypassed with client state.
 
-| Capability | Guest demo | Support | Planner | Supervisor |
-|---|:---:|:---:|:---:|:---:|
-| Main Dashboard, catalog, orders, supply and exceptions public reads | Yes | Yes | Yes | Yes |
-| Procurement, Shipment History and operational activity reads | No | Yes | Yes | Yes |
-| Operational writes and shipment/planner actions | No | No | Yes | Yes |
-| Customer communication drafting and history, exception summaries and SKU shortage insights **AI-POWERED** | No | Yes | Yes | Yes |
-| Save customer communication **AI-POWERED** | No | Local only | Yes | Yes |
-| AI Planning Studio **AI-POWERED**; statistical Forecasting | No | No | Yes | Yes |
-| Supervisor Dashboard and Warehouse Intelligence Report **AI-POWERED** | No | No | No | Yes |
-
-```mermaid
-flowchart TD
-    A["Open app or revisit a tab"] --> B["Validate session at /me"]
-    B --> C{"Backend result?"}
-    C -->|Valid| D["Set verified role and retain authorized route"]
-    C -->|No valid session| E["Public demo if enabled; protected routes stay blocked"]
-    C -->|Unavailable| F["Show verification failure or keep established role during recheck"]
-    D --> G["Choose a different role"]
-    E --> G
-    G --> H["Confirm selected role and password"]
-    H --> I{"Origin, credential and role valid?"}
-    I -->|No| J["Reject; leave current session unchanged"]
-    I -->|Yes| K["Rotate opaque cookie and revoke prior session"]
-    K --> L["Verify new role; update navigation and reset API caches"]
-    D --> M["Sign Out"]
-    M --> N["Revoke stored session, clear cookie and remove protected data"]
-```
+| Capability | Support | Planner | Supervisor |
+|---|:---:|:---:|:---:|
+| Main Dashboard, catalog, orders, supply and exceptions public reads | Yes | Yes | Yes |
+| Procurement, Shipment History and operational activity reads | Yes | Yes | Yes |
+| Operational writes and shipment/planner actions | No | Yes | Yes |
+| Customer communication drafting and history, exception summaries and SKU shortage insights **AI-POWERED** | Yes | Yes | Yes |
+| Save customer communication **AI-POWERED** | Local only | Yes | Yes |
+| AI Planning Studio **AI-POWERED**; statistical Forecasting | No | Yes | Yes |
+| Supervisor Dashboard and Warehouse Intelligence Report **AI-POWERED** | No | No | Yes |
 
 ### 3.2 Main Dashboard
 
