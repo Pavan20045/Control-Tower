@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import { Dialog } from "../components/Dialog";
 import { FormField } from "../components/FormField";
@@ -15,6 +15,7 @@ import {
   useGetPurchaseOrdersQuery,
   useGetSuppliersQuery,
   useTransitionPurchaseOrderMutation,
+  type PurchaseOrder,
 } from "../features/procurement/procurementApi";
 import { parseApiError } from "../utils/errors";
 import {
@@ -51,7 +52,10 @@ export function ProcurementPage() {
 
   const [createSupplier, { isLoading: creatingSup }] = useCreateSupplierMutation();
   const [createPo, { isLoading: creatingPo }] = useCreatePurchaseOrderMutation();
-  const [transitionPo] = useTransitionPurchaseOrderMutation();
+  const [transitionPo, { isLoading: transitionPending }] = useTransitionPurchaseOrderMutation();
+  const transitionLock = useRef(false);
+  const [transitionError, setTransitionError] = useState<string | null>(null);
+  const actionsDisabled = transitionPending || poQuery.isFetching || poQuery.isError;
 
   const [supCode, setSupCode] = useState("");
   const [supName, setSupName] = useState("");
@@ -80,6 +84,26 @@ export function ProcurementPage() {
 
   const suppliers = supQuery.data ?? [];
   const pos = poQuery.data ?? [];
+
+  async function transitionRow(po: PurchaseOrder, action: "approve" | "cancel") {
+    if (transitionLock.current || actionsDisabled) return;
+    transitionLock.current = true;
+    setTransitionError(null);
+    try {
+      await transitionPo({
+        id: po.id,
+        action,
+        version: po.version,
+        reason: action === "cancel" ? "Canceled by planner" : undefined,
+        idempotencyKey: crypto.randomUUID(),
+      }).unwrap();
+    } catch (error) {
+      setTransitionError(`${po.po_number}: ${parseApiError(error).message}`);
+      // The API's transition invalidation refreshes the current order list on a conflict.
+    } finally {
+      transitionLock.current = false;
+    }
+  }
 
   return (
     <section style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
@@ -181,10 +205,19 @@ export function ProcurementPage() {
           }}
         >
           {supQuery.isLoading && <ViewState state={{ status: "loading" }} />}
-          {!supQuery.isLoading && suppliers.length === 0 && (
+          {supQuery.isError && (
+            <ViewState
+              state={{
+                status: "error",
+                message: parseApiError(supQuery.error).message,
+                onRetry: supQuery.refetch,
+              }}
+            />
+          )}
+          {!supQuery.isLoading && !supQuery.isError && suppliers.length === 0 && (
             <ViewState state={{ status: "empty", title: "No suppliers found." }} />
           )}
-          {suppliers.length > 0 && (
+          {!supQuery.isError && suppliers.length > 0 && (
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead>
                 <tr>
@@ -217,10 +250,20 @@ export function ProcurementPage() {
           }}
         >
           {poQuery.isLoading && <ViewState state={{ status: "loading" }} />}
-          {!poQuery.isLoading && pos.length === 0 && (
+          {transitionError && <ViewState state={{ status: "error", message: transitionError }} />}
+          {poQuery.isError && (
+            <ViewState
+              state={{
+                status: "error",
+                message: parseApiError(poQuery.error).message,
+                onRetry: poQuery.refetch,
+              }}
+            />
+          )}
+          {!poQuery.isLoading && !poQuery.isError && pos.length === 0 && (
             <ViewState state={{ status: "empty", title: "No purchase orders found." }} />
           )}
-          {pos.length > 0 && (
+          {!poQuery.isError && pos.length > 0 && (
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead>
                 <tr>
@@ -257,14 +300,8 @@ export function ProcurementPage() {
                         {p.status === "DRAFT" && (
                           <button
                             type="button"
-                            onClick={() =>
-                              transitionPo({
-                                id: p.id,
-                                action: "approve",
-                                version: p.version,
-                                idempotencyKey: crypto.randomUUID(),
-                              })
-                            }
+                            disabled={actionsDisabled}
+                            onClick={() => void transitionRow(p, "approve")}
                           >
                             Approve
                           </button>
@@ -272,7 +309,9 @@ export function ProcurementPage() {
                         {(p.status === "APPROVED" || p.status === "ORDERED") && (
                           <button
                             type="button"
+                            disabled={actionsDisabled}
                             onClick={() => {
+                              setTransitionError(null);
                               const timeZone = zoneFor(p.lines[0]?.location_id);
                               setConfirmTarget({
                                 id: p.id,
@@ -295,15 +334,8 @@ export function ProcurementPage() {
                         {p.status !== "RECEIVED" && p.status !== "CANCELED" && (
                           <button
                             type="button"
-                            onClick={() =>
-                              transitionPo({
-                                id: p.id,
-                                action: "cancel",
-                                version: p.version,
-                                reason: "Canceled by planner",
-                                idempotencyKey: crypto.randomUUID(),
-                              })
-                            }
+                            disabled={actionsDisabled}
+                            onClick={() => void transitionRow(p, "cancel")}
                           >
                             Cancel
                           </button>
@@ -473,12 +505,14 @@ export function ProcurementPage() {
       <Dialog
         open={confirmTarget !== null}
         title={`Confirm Supplier — ${confirmTarget?.poNumber ?? ""}`}
-        onClose={() => setConfirmTarget(null)}
+        onClose={() => {
+          if (!transitionLock.current) setConfirmTarget(null);
+        }}
       >
         <form
           onSubmit={async (e) => {
             e.preventDefault();
-            if (!confirmTarget) return;
+            if (!confirmTarget || transitionLock.current || actionsDisabled) return;
             const qty = Number(confirmQty.trim());
             if (!confirmQty.trim() || !Number.isInteger(qty) || qty < 1) {
               setConfirmErr("Confirmed quantity must be a positive whole number.");
@@ -489,6 +523,8 @@ export function ProcurementPage() {
               return;
             }
             setConfirmErr(null);
+            setTransitionError(null);
+            transitionLock.current = true;
             try {
               await transitionPo({
                 id: confirmTarget.id,
@@ -504,7 +540,15 @@ export function ProcurementPage() {
               }).unwrap();
               setConfirmTarget(null);
             } catch (err) {
-              setConfirmErr(err instanceof Error ? err.message : "Confirmation failed");
+              const parsed = parseApiError(err);
+              if (parsed.status === 409) {
+                setTransitionError(`${confirmTarget.poNumber}: ${parsed.message}`);
+                setConfirmTarget(null);
+              } else {
+                setConfirmErr(err instanceof Error ? err.message : parsed.message);
+              }
+            } finally {
+              transitionLock.current = false;
             }
           }}
           style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}
@@ -539,12 +583,22 @@ export function ProcurementPage() {
               required
             />
           </label>
-          {confirmErr && <p style={{ color: "var(--color-danger)" }}>{confirmErr}</p>}
+          {confirmErr && (
+            <p role="alert" style={{ color: "var(--color-danger)" }}>
+              {confirmErr}
+            </p>
+          )}
           <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
-            <button type="button" onClick={() => setConfirmTarget(null)}>
+            <button
+              type="button"
+              disabled={transitionPending}
+              onClick={() => setConfirmTarget(null)}
+            >
               Cancel
             </button>
-            <button type="submit">Confirm & Generate Receipt</button>
+            <button type="submit" disabled={actionsDisabled}>
+              {transitionPending ? "Confirming..." : "Confirm & Generate Receipt"}
+            </button>
           </div>
         </form>
       </Dialog>
