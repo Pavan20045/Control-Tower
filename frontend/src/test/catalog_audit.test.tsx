@@ -76,6 +76,18 @@ describe("AuditLogPage", () => {
         ),
       ).toBe(true),
     );
+    await user.click(screen.getByLabelText(/Activity Type/i));
+    await user.click(screen.getByRole("option", { name: "Order Line Updated" }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([input]) => {
+          const params = new URL(input instanceof Request ? input.url : String(input)).searchParams;
+          return (
+            params.get("entity_type") === "order" && params.get("action") === "ORDER_LINE_UPDATE"
+          );
+        }),
+      ).toBe(true),
+    );
     vi.unstubAllGlobals();
   });
 });

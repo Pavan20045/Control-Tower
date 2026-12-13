@@ -39,6 +39,21 @@ const ACTION_OPTIONS = [
   { value: "ACTION_OVERRIDE_PROMISED_DATE", label: "Promised Date Overridden" },
   { value: "ACTION_SPLIT_SHIPMENT", label: "Partial Shipment Recorded" },
   { value: "AI_PROPOSAL_CONFIRM", label: "AI Proposal Approved" },
+  { value: "LOCATION_CREATE", label: "Location Created" },
+  { value: "LOCATION_UPDATE", label: "Location Updated" },
+  { value: "ORDER_COMMUNICATION_SAVE", label: "Order Communication Saved" },
+  { value: "ORDER_LINE_ADD", label: "Order Line Added" },
+  { value: "ORDER_LINE_DELETE", label: "Order Line Deleted" },
+  { value: "ORDER_LINE_UPDATE", label: "Order Line Updated" },
+  { value: "ORDER_STATUS_CHANGE", label: "Order Status Changed" },
+  { value: "ORDER_UPDATE", label: "Order Updated" },
+  { value: "PO_CREATE", label: "Purchase Order Created" },
+  { value: "PO_STATUS_CHANGE", label: "Purchase Order Status Changed" },
+  { value: "RECEIPT_IN_TRANSIT", label: "Receipt Marked In Transit" },
+  { value: "SKU_CREATE", label: "SKU Created" },
+  { value: "SKU_UPDATE", label: "SKU Updated" },
+  { value: "SUPPLIER_CREATE", label: "Supplier Created" },
+  { value: "SUPPLIER_UPDATE", label: "Supplier Updated" },
 ];
 
 const FIELD_LABELS: Record<string, string> = {
