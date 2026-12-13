@@ -64,6 +64,11 @@ export function useOutboundQueue() {
     setPage(1);
   }
 
+  function clearFilters() {
+    setFilterState(EMPTY_FILTERS);
+    setPage(1);
+  }
+
   async function releaseOrder(order: OutboundOrder) {
     setReleaseError("");
     setAnnouncement("");
@@ -84,6 +89,7 @@ export function useOutboundQueue() {
   return {
     filterState,
     changeFilter,
+    clearFilters,
     filters,
     page,
     setPage,

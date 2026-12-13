@@ -9,3 +9,67 @@
   border-radius: 6px;
   margin-block-end: 1rem;
 }
+
+.compact {
+  --filter-control-height: 2.125rem;
+  --filter-control-padding: 0.3rem 0.55rem;
+  --filter-select-icon-shrink: 0;
+  --filter-select-label-overflow: hidden;
+  --filter-select-label-wrap: nowrap;
+  --filter-select-min-width: 0;
+  --filter-select-menu-width: 100%;
+  gap: 0.5rem 0.65rem;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  font-size: 0.875rem;
+}
+
+.compact > div {
+  flex: 0 1 9rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.compact > div:has(> input[type="search"]) {
+  flex-basis: 14rem;
+}
+
+.compact > div:has(> input[type="date"]) {
+  flex-basis: 10rem;
+}
+
+.compact > div > input,
+.compact .clear {
+  min-block-size: var(--filter-control-height);
+  padding: var(--filter-control-padding);
+}
+
+.compact > div > input {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.compact > div > input[type="date"] {
+  color-scheme: light;
+}
+
+:global([data-theme="dark"]) .compact > div > input[type="date"] {
+  color-scheme: dark;
+}
+
+.clear {
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .compact > div,
+  .compact > div:has(> input[type="date"]) {
+    flex: 1 1 7.5rem;
+  }
+
+  .compact > div:has(> input[type="search"]) {
+    flex-basis: 100%;
+  }
+}

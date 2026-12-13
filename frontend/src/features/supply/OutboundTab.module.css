@@ -4,7 +4,7 @@
   min-width: 0;
 }
 
-.outbound section {
+.outbound > section {
   display: grid;
   gap: 0.7rem;
   min-width: 0;

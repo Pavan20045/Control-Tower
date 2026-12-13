@@ -8,24 +8,34 @@ import { READINESS, PROGRESS, filterOptions } from "./outboundLabels";
 import type { OutboundFilterState } from "./useOutboundQueue";
 
 export function OutboundQueueFilters({
-  value: { search, sku, warehouse, priority, readiness, progress },
+  value,
   onChange,
+  onClear,
 }: {
   value: OutboundFilterState;
+  onClear: () => void;
   onChange: <Key extends keyof OutboundFilterState>(
     key: Key,
     value: OutboundFilterState[Key],
   ) => void;
 }) {
+  const { search, sku, warehouse, priority, readiness, progress } = value;
   const { data: skus = [] } = useGetSkusQuery();
   const { data: locations = [] } = useGetLocationsQuery();
   return (
-    <FilterBar>
-      <FormField id="outbound-search" label="Search orders, customers or SKUs">
+    <FilterBar
+      compact
+      label="Outbound order filters"
+      onClear={onClear}
+      clearDisabled={!Object.values(value).some(Boolean)}
+    >
+      <FormField id="outbound-search" label="Search">
         <input
           id="outbound-search"
+          aria-label="Search orders, customers or SKUs"
           type="search"
           maxLength={128}
+          placeholder="Order, customer or SKU"
           value={search}
           onChange={(e) => onChange("search", e.target.value)}
         />

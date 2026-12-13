@@ -89,6 +89,10 @@ function setup(role: Role) {
   return allCalls;
 }
 
+function lastRequest(calls: URL[], endpoint: string) {
+  return calls.filter((url) => url.pathname.endsWith(endpoint)).at(-1)?.searchParams;
+}
+
 describe("Outbound Management", () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -147,5 +151,54 @@ describe("Outbound Management", () => {
       screen.getByText(/Shipment history is available to signed-in reviewers/),
     ).toBeInTheDocument();
     expect(calls.some((url) => url.pathname.endsWith("/outbound/shipments"))).toBe(false);
+  });
+
+  it("clears queue filters without clearing the history dates", async () => {
+    const calls = setup("support");
+    await screen.findByRole("table", { name: "Completed outbound shipments" });
+    const queue = within(screen.getByRole("region", { name: "Outbound order filters" }));
+    const history = within(screen.getByRole("region", { name: "Shipment history filters" }));
+    const search = queue.getByRole("searchbox");
+    fireEvent.change(search, { target: { value: "Hooli" } });
+    fireEvent.click(queue.getByRole("button", { name: "Dispatch readiness" }));
+    fireEvent.click(queue.getByRole("option", { name: "Fully Ready" }));
+    const from = history.getByLabelText("Shipment date from");
+    fireEvent.change(from, { target: { value: "2026-12-13" } });
+    await waitFor(() => {
+      expect(lastRequest(calls, "/outbound")?.get("q")).toBe("Hooli");
+      expect(lastRequest(calls, "/outbound")?.get("readiness")).toBe("READY_FULL");
+      expect(lastRequest(calls, "/outbound/shipments")?.get("date_from")).toBe("2026-12-13");
+      expect(lastRequest(calls, "/outbound/shipments")?.has("readiness")).toBe(false);
+    });
+    fireEvent.click(queue.getByRole("button", { name: "Clear Filters" }));
+    expect(search).toHaveValue("");
+    expect(from).toHaveValue("2026-12-13");
+    await waitFor(() => {
+      expect(lastRequest(calls, "/outbound")?.has("q")).toBe(false);
+      expect(lastRequest(calls, "/outbound")?.has("readiness")).toBe(false);
+      expect(lastRequest(calls, "/outbound/shipments")?.get("date_from")).toBe("2026-12-13");
+    });
+  });
+
+  it("clears history dates without clearing the shared queue search", async () => {
+    const calls = setup("support");
+    await screen.findByRole("table", { name: "Completed outbound shipments" });
+    const queue = within(screen.getByRole("region", { name: "Outbound order filters" }));
+    const history = within(screen.getByRole("region", { name: "Shipment history filters" }));
+    const search = queue.getByRole("searchbox");
+    fireEvent.change(search, { target: { value: "Hooli" } });
+    await waitFor(() => expect(lastRequest(calls, "/outbound/shipments")?.get("q")).toBe("Hooli"));
+    const from = history.getByLabelText("Shipment date from");
+    fireEvent.change(from, { target: { value: "2026-12-13" } });
+    await waitFor(() =>
+      expect(lastRequest(calls, "/outbound/shipments")?.get("date_from")).toBe("2026-12-13"),
+    );
+    fireEvent.click(history.getByRole("button", { name: "Clear Filters" }));
+    expect(from).toHaveValue("");
+    expect(search).toHaveValue("Hooli");
+    await waitFor(() => {
+      expect(lastRequest(calls, "/outbound/shipments")?.has("date_from")).toBe(false);
+      expect(lastRequest(calls, "/outbound/shipments")?.get("q")).toBe("Hooli");
+    });
   });
 });

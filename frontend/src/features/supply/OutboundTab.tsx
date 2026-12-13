@@ -25,6 +25,7 @@ export function OutboundTab() {
   const {
     filterState,
     changeFilter,
+    clearFilters,
     filters,
     page,
     setPage,
@@ -57,7 +58,6 @@ export function OutboundTab() {
           Ready quantities use allocated on-hand stock only. Shipment progress is tracked
           separately.
         </p>
-        <OutboundQueueFilters value={filterState} onChange={changeFilter} />
         {summary && (
           <div className={styles.cards} aria-label="Outbound overview">
             {[
@@ -76,6 +76,7 @@ export function OutboundTab() {
         )}
         {announcement && <p role="status">{announcement}</p>}
         {releaseError && <p role="alert">{releaseError}</p>}
+        <OutboundQueueFilters value={filterState} onChange={changeFilter} onClear={clearFilters} />
         {queue.isError ? (
           <ViewState
             state={{

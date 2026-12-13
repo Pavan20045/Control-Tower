@@ -48,6 +48,13 @@ export function OutboundShipmentHistory({
     },
   );
   const data = history.currentData;
+
+  function clearDates() {
+    setFrom("");
+    setTo("");
+    setPagination({ scope: "", page: 1 });
+  }
+
   return (
     <section aria-labelledby="outbound-history-heading">
       <h2 tabIndex={-1} ref={headingRef} id="outbound-history-heading">
@@ -74,7 +81,12 @@ export function OutboundShipmentHistory({
             Completed dispatches only. Date filters use IST and apply to this history, not the
             outbound queue.
           </p>
-          <FilterBar>
+          <FilterBar
+            compact
+            label="Shipment history filters"
+            onClear={clearDates}
+            clearDisabled={!from && !to}
+          >
             <FormField id="shipments-from" label="Shipment date from">
               <input
                 id="shipments-from"
@@ -91,17 +103,6 @@ export function OutboundShipmentHistory({
                 onChange={(e) => setTo(e.target.value)}
               />
             </FormField>
-            {(from || to) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setFrom("");
-                  setTo("");
-                }}
-              >
-                Clear dates
-              </button>
-            )}
           </FilterBar>
           {invalidDates ? (
             <p role="alert">The start date must be on or before the end date.</p>

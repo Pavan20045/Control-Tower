@@ -1,7 +1,7 @@
 .wrap {
   position: relative;
   display: inline-block;
-  min-width: 140px;
+  min-width: var(--filter-select-min-width, 140px);
 }
 
 .trigger {
@@ -14,12 +14,23 @@
   color: #3e362e;
   border: 1px solid #ac8968;
   border-radius: 8px;
-  padding: 0.45rem 0.75rem;
+  min-block-size: var(--filter-control-height, auto);
+  padding: var(--filter-control-padding, 0.45rem 0.75rem);
   cursor: pointer;
   text-align: left;
   transition:
     border-color 150ms ease,
     background-color 150ms ease;
+}
+
+.trigger > span:first-child {
+  overflow: var(--filter-select-label-overflow, visible);
+  text-overflow: ellipsis;
+  white-space: var(--filter-select-label-wrap, normal);
+}
+
+.trigger > span:last-child {
+  flex-shrink: var(--filter-select-icon-shrink, 1);
 }
 
 :global([data-theme="dark"]) .trigger {
@@ -38,6 +49,7 @@
   top: calc(100% + 4px);
   left: 0;
   min-width: 100%;
+  width: var(--filter-select-menu-width, auto);
   background: #fffcf8;
   border: 1px solid #ac8968;
   border-radius: 10px;
