@@ -7,7 +7,7 @@ import {
   useGetLocationsQuery,
   useGetSkusQuery,
 } from "../features/catalog/catalogApi";
-import { useGetExceptionsQuery } from "../features/exceptions/exceptionsApi";
+import { useGetOpenExceptionCountsQuery } from "../features/exceptions/exceptionsApi";
 import { useGetInventoryQuery, useGetReceiptsQuery } from "../features/supply/supplyApi";
 import { Dialog } from "../components/Dialog";
 import { FormField } from "../components/FormField";
@@ -22,7 +22,7 @@ export function SkusPage() {
   const locsQuery = useGetLocationsQuery();
   const invQuery = useGetInventoryQuery({});
   const recQuery = useGetReceiptsQuery({});
-  const excQuery = useGetExceptionsQuery({ status: "open", page: 1, page_size: 100 });
+  const exceptionCounts = useGetOpenExceptionCountsQuery();
   const [createSku, { isLoading: isCreating }] = useCreateSkuMutation();
   const [createOpen, setCreateOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -80,14 +80,11 @@ export function SkusPage() {
   const locs = locsQuery.data ?? [];
   const inventory = invQuery.data ?? [];
   const receipts = recQuery.data ?? [];
-  const exceptions = excQuery.data ?? [];
 
   const withStockCount = skus.filter((s) =>
     inventory.some((i) => i.sku_id === s.id && i.on_hand_qty > 0),
   ).length;
-  const backorderSkuCodes = new Set(
-    exceptions.filter((e) => e.type === "BACKORDER").map((e) => e.sku_code),
-  );
+  const backorderSkuIds = new Set(exceptionCounts.data?.backorder_sku_ids);
   const inboundSkuIds = new Set(
     receipts
       .filter((r) => r.status === "PLANNED" || r.status === "IN_TRANSIT")
@@ -99,7 +96,7 @@ export function SkusPage() {
       (i) => i.sku_id === s.id && (!warehouseId || i.location_id === Number(warehouseId)),
     );
     const onHand = locInv.reduce((sum, i) => sum + i.on_hand_qty, 0);
-    const hasBo = backorderSkuCodes.has(s.sku_code);
+    const hasBo = backorderSkuIds.has(s.id);
     return { sku: s, onHand, hasBo };
   });
 
@@ -148,7 +145,7 @@ export function SkusPage() {
         </div>
         <div className={styles.kpiCard}>
           <div className={styles.kpiVal} style={{ color: "var(--color-danger)" }}>
-            {backorderSkuCodes.size}
+            {exceptionCounts.data ? backorderSkuIds.size : "—"}
           </div>
           <div className={styles.kpiLabel}>SKUs with backorders</div>
         </div>

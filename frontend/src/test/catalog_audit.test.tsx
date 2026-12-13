@@ -1,3 +1,4 @@
+import { CatalogExceptions } from "../features/catalog/CatalogExceptions";
 import { describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -88,5 +89,38 @@ describe("SkusPage UOM field", () => {
     expect(uomInput).toBeInTheDocument();
     await user.type(uomInput, "box");
     expect(uomInput).toHaveValue("box");
+  });
+});
+
+describe("catalog exception panel", () => {
+  it("fetches each warehouse page from the server and links using the business order number", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const query = new URL(input instanceof Request ? input.url : String(input)).searchParams;
+      expect(query.get("location_id")).toBe("9");
+      const page = query.get("page");
+      return Response.json([
+        {
+          id: Number(page),
+          order_id: Number(page),
+          order_number: `ORD-${page}`,
+          type: "BACKORDER",
+          severity: "HIGH",
+          message: `Warehouse exception ${page}`,
+        },
+      ]);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    renderWithProviders(
+      <CatalogExceptions scope={{ location_id: 9 }} count={21} emptyTitle="No exceptions." />,
+    );
+    expect(await screen.findByRole("link", { name: "ORD-1" })).toHaveAttribute(
+      "href",
+      "/orders/ORD-1",
+    );
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByRole("link", { name: "ORD-2" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    vi.unstubAllGlobals();
   });
 });

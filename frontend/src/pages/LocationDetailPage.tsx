@@ -1,4 +1,3 @@
-import { orderTimelinePath } from "../features/orders/orderPaths";
 import { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 import { Link, useParams } from "react-router-dom";
@@ -8,7 +7,8 @@ import {
   useGetSkusQuery,
   useUpdateLocationMutation,
 } from "../features/catalog/catalogApi";
-import { useGetExceptionsQuery } from "../features/exceptions/exceptionsApi";
+import { useGetOpenExceptionCountsQuery } from "../features/exceptions/exceptionsApi";
+import { CatalogExceptions } from "../features/catalog/CatalogExceptions";
 import { useGetInventoryQuery, useGetReceiptsQuery } from "../features/supply/supplyApi";
 import { FormField } from "../components/FormField";
 import { ViewState } from "../components/ViewState";
@@ -23,7 +23,7 @@ export function LocationDetailPage() {
   const skusQuery = useGetSkusQuery();
   const invQuery = useGetInventoryQuery({ location_id: locId }, { skip: !Number.isFinite(locId) });
   const recQuery = useGetReceiptsQuery({}, { skip: !Number.isFinite(locId) });
-  const excQuery = useGetExceptionsQuery({ status: "open", page: 1, page_size: 100 });
+  const exceptionCounts = useGetOpenExceptionCountsQuery();
   const [tab, setTab] = useState<"inventory" | "receipts" | "exceptions">("inventory");
   const [updateLocation, { isLoading: isSaving }] = useUpdateLocationMutation();
 
@@ -70,10 +70,7 @@ export function LocationDetailPage() {
   const skus = skusQuery.data ?? [];
   const invRows = invQuery.data ?? [];
   const recRows = (recQuery.data ?? []).filter((r) => r.location_id === locId);
-  const excRows = (excQuery.data ?? []).filter((e) => {
-    const s = skus.find((x) => x.sku_code === e.sku_code);
-    return s ? invRows.some((i) => i.sku_id === s.id) : false;
-  });
+  const exceptionCount = exceptionCounts.data?.by_location[locId] ?? 0;
   const stockedCount = invRows.filter((i) => i.on_hand_qty > 0).length;
   const activeRecCount = recRows.filter(
     (r) => r.status === "PLANNED" || r.status === "IN_TRANSIT",
@@ -140,7 +137,7 @@ export function LocationDetailPage() {
                     }}
                   >
                     <strong style={{ fontSize: "1.35rem", color: "var(--color-danger)" }}>
-                      {excRows.length}
+                      {exceptionCounts.data ? exceptionCount : "—"}
                     </strong>
                     <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
                       Exceptions
@@ -196,7 +193,7 @@ export function LocationDetailPage() {
                       padding: "0.45rem 0.9rem",
                     }}
                   >
-                    Exceptions ({excRows.length})
+                    Exceptions ({exceptionCounts.data ? exceptionCount : "—"})
                   </button>
                 </div>
 
@@ -293,45 +290,12 @@ export function LocationDetailPage() {
                 )}
 
                 {tab === "exceptions" && (
-                  <div
-                    style={{
-                      background: "var(--bg-surface)",
-                      border: "1px solid var(--border-default)",
-                      borderRadius: 8,
-                      padding: "0.9rem",
-                    }}
-                  >
-                    {excRows.length === 0 ? (
-                      <p style={{ margin: 0, color: "var(--text-secondary)" }}>
-                        No open exceptions at this warehouse.
-                      </p>
-                    ) : (
-                      <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                        <thead>
-                          <tr>
-                            <th style={{ textAlign: "left", padding: "0.4rem" }}>Order</th>
-                            <th style={{ textAlign: "left", padding: "0.4rem" }}>Type</th>
-                            <th style={{ textAlign: "left", padding: "0.4rem" }}>Severity</th>
-                            <th style={{ textAlign: "left", padding: "0.4rem" }}>Message</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {excRows.map((e) => (
-                            <tr key={e.id} style={{ borderTop: "1px solid var(--border-default)" }}>
-                              <td style={{ padding: "0.4rem" }}>
-                                <Link to={orderTimelinePath(e.order_number, e.order_id)}>
-                                  {e.order_number ?? `Order #${e.order_id}`}
-                                </Link>
-                              </td>
-                              <td style={{ padding: "0.4rem" }}>{e.type}</td>
-                              <td style={{ padding: "0.4rem" }}>{e.severity}</td>
-                              <td style={{ padding: "0.4rem" }}>{e.message}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                  </div>
+                  <CatalogExceptions
+                    key={locId}
+                    scope={{ location_id: locId }}
+                    count={exceptionCounts.data && exceptionCount}
+                    emptyTitle="No open exceptions at this warehouse."
+                  />
                 )}
 
                 <p>

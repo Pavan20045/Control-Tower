@@ -12,10 +12,12 @@ from app.models.audit import AuditLog
 from app.models.catalog import Sku
 from app.models.exceptions import ExceptionType, OrderException
 from app.models.orders import Order, Priority
+from app.repositories.exception_scope import count_open_exceptions, read_exception_assignments
 from app.schemas.actions import (
     AuditLogResponse,
     ExceptionItemResponse,
     ExpediteReceiptRequest,
+    OpenExceptionCounts,
     OverridePromisedDateRequest,
     ReassignLocationRequest,
     SplitShipmentRequest,
@@ -27,6 +29,14 @@ from app.services.idempotency import run_idempotent
 router = APIRouter(tags=["exceptions-and-actions"])
 
 
+@router.get("/exceptions/open-counts")
+def open_exception_counts(
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(get_demo_reader)],
+) -> OpenExceptionCounts:
+    return count_open_exceptions(db)
+
+
 @router.get("/exceptions", response_model=list[ExceptionItemResponse])
 def list_exceptions(
     db: Annotated[Session, Depends(get_db)],
@@ -35,6 +45,8 @@ def list_exceptions(
     type: ExceptionType | None = None,
     priority: Priority | None = None,
     exception_id: int | None = Query(default=None, ge=1),
+    sku_id: int | None = Query(default=None, ge=1),
+    location_id: int | None = Query(default=None, ge=1),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
 ) -> list[ExceptionItemResponse]:
@@ -53,6 +65,14 @@ def list_exceptions(
         stmt = stmt.where(Order.priority == priority)
     if exception_id is not None:
         stmt = stmt.where(OrderException.id == exception_id)
+    if sku_id is not None:
+        stmt = stmt.where(OrderException.sku_id == sku_id)
+    if location_id is not None:
+        assignments = read_exception_assignments(db, status=status, sku_id=sku_id)
+        scoped_ids = [
+            key for key, (_, _, assigned) in assignments.items() if assigned == location_id
+        ]
+        stmt = stmt.where(OrderException.id.in_(scoped_ids))
 
     stmt = (
         stmt.order_by(

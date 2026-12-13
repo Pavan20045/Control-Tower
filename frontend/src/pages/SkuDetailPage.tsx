@@ -1,4 +1,3 @@
-import { orderTimelinePath } from "../features/orders/orderPaths";
 import { useReviewerSignIn } from "../features/auth/ReviewerAccess";
 import { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
@@ -10,7 +9,8 @@ import {
   useGetSkuQuery,
   useUpdateSkuMutation,
 } from "../features/catalog/catalogApi";
-import { useGetExceptionsQuery } from "../features/exceptions/exceptionsApi";
+import { useGetOpenExceptionCountsQuery } from "../features/exceptions/exceptionsApi";
+import { CatalogExceptions } from "../features/catalog/CatalogExceptions";
 import { useGetInventoryQuery, useGetReceiptsQuery } from "../features/supply/supplyApi";
 import { SkuTimelinePanel } from "../features/orders/SkuTimelinePanel";
 import { FormField } from "../components/FormField";
@@ -36,7 +36,7 @@ export function SkuDetailPage() {
   const locsQuery = useGetLocationsQuery();
   const invQuery = useGetInventoryQuery({ sku_id: skuId }, { skip: !Number.isFinite(skuId) });
   const recQuery = useGetReceiptsQuery({ sku_id: skuId }, { skip: !Number.isFinite(skuId) });
-  const excQuery = useGetExceptionsQuery({ status: "open", page: 1, page_size: 100 });
+  const exceptionCounts = useGetOpenExceptionCountsQuery();
   const [tab, setTab] = useState<"inventory" | "receipts" | "timeline" | "exceptions">("inventory");
   const [updateSku, { isLoading: isSaving }] = useUpdateSkuMutation();
 
@@ -84,7 +84,7 @@ export function SkuDetailPage() {
   const locs = locsQuery.data ?? [];
   const invRows = invQuery.data ?? [];
   const recRows = recQuery.data ?? [];
-  const excRows = (excQuery.data ?? []).filter((e) => e.sku_code === skuQuery.data?.sku_code);
+  const exceptionCount = exceptionCounts.data?.by_sku[skuId] ?? 0;
   const totalOnHand = invRows.reduce((sum, r) => sum + r.on_hand_qty, 0);
   const locName = (id: number) => {
     const l = locs.find((x) => x.id === id);
@@ -200,7 +200,7 @@ export function SkuDetailPage() {
                     }}
                   >
                     <strong style={{ fontSize: "1.35rem", color: "var(--color-danger)" }}>
-                      {excRows.length}
+                      {exceptionCounts.data ? exceptionCount : "—"}
                     </strong>
                     <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
                       Exceptions
@@ -221,7 +221,7 @@ export function SkuDetailPage() {
                       ["inventory", `Inventory (${invRows.length})`],
                       ["receipts", `Inbound Receipts (${recRows.length})`],
                       ["timeline", "ATP Timeline"],
-                      ["exceptions", `Exceptions (${excRows.length})`],
+                      ["exceptions", `Exceptions (${exceptionCounts.data ? exceptionCount : "—"})`],
                     ] as const
                   ).map(([key, label]) => (
                     <button
@@ -346,46 +346,12 @@ export function SkuDetailPage() {
                 )}
 
                 {tab === "exceptions" && (
-                  <div
-                    style={{
-                      background: "var(--bg-surface)",
-                      border: "1px solid var(--border-default)",
-                      borderRadius: 8,
-                      padding: "0.9rem",
-                      marginBottom: "1rem",
-                    }}
-                  >
-                    {excRows.length === 0 ? (
-                      <p style={{ margin: 0, color: "var(--text-secondary)" }}>
-                        No open exceptions for this SKU.
-                      </p>
-                    ) : (
-                      <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                        <thead>
-                          <tr>
-                            <th style={{ textAlign: "left", padding: "0.4rem" }}>Order</th>
-                            <th style={{ textAlign: "left", padding: "0.4rem" }}>Type</th>
-                            <th style={{ textAlign: "left", padding: "0.4rem" }}>Severity</th>
-                            <th style={{ textAlign: "left", padding: "0.4rem" }}>Message</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {excRows.map((e) => (
-                            <tr key={e.id} style={{ borderTop: "1px solid var(--border-default)" }}>
-                              <td style={{ padding: "0.4rem" }}>
-                                <Link to={orderTimelinePath(e.order_number, e.order_id)}>
-                                  {e.order_number ?? `Order #${e.order_id}`}
-                                </Link>
-                              </td>
-                              <td style={{ padding: "0.4rem" }}>{e.type}</td>
-                              <td style={{ padding: "0.4rem" }}>{e.severity}</td>
-                              <td style={{ padding: "0.4rem" }}>{e.message}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                  </div>
+                  <CatalogExceptions
+                    key={skuId}
+                    scope={{ sku_id: skuId }}
+                    count={exceptionCounts.data && exceptionCount}
+                    emptyTitle="No open exceptions for this SKU."
+                  />
                 )}
               </div>
             ),
