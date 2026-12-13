@@ -13,6 +13,7 @@ from app.schemas.supply import (
     InventoryBalanceResponse,
     ReceiptBulkCreate,
     ReceiptCreate,
+    ReceiptReceiveRequest,
     ReceiptResponse,
     ReceiptTransitionRequest,
     ReceiptUpdate,
@@ -175,7 +176,7 @@ def ship_in_transit(
 @router.post("/receipts/{receipt_id}/receive", response_model=ReceiptResponse)
 def receive_receipt(
     receipt_id: int,
-    payload: ReceiptTransitionRequest,
+    payload: ReceiptReceiveRequest,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_planner)],
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
@@ -190,7 +191,11 @@ def receive_receipt(
         db=db,
         idempotency_key=idempotency_key,
         endpoint=f"POST /api/v1/receipts/{receipt_id}/receive",
-        payload=payload,
+        payload=(
+            payload
+            if payload.quantity is not None
+            else ReceiptTransitionRequest(version=payload.version, reason=payload.reason)
+        ),
         status_code=200,
         action=_action,
         reserve_before_action=True,

@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.db_identifiers import identifier_matches
 from app.models.catalog import SkuLock
@@ -90,7 +90,7 @@ class ReceiptRepository:
     def list_all(
         self, sku_id: int | None = None, status: ReceiptStatus | None = None
     ) -> list[Receipt]:
-        stmt = select(Receipt)
+        stmt = select(Receipt).options(selectinload(Receipt.procurement_lines))
         if sku_id is not None:
             stmt = stmt.where(Receipt.sku_id == sku_id)
         if status is not None:
@@ -99,6 +99,14 @@ class ReceiptRepository:
 
     def get_by_id(self, receipt_id: int) -> Receipt | None:
         return self.db.get(Receipt, receipt_id)
+
+    def get_by_id_for_update(self, receipt_id: int) -> Receipt | None:
+        return self.db.scalar(
+            select(Receipt)
+            .where(Receipt.id == receipt_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
 
     def get_by_code(self, receipt_code: str) -> Receipt | None:
         return self.db.scalar(
@@ -127,11 +135,15 @@ class ReceiptRepository:
         return receipt
 
     def add_receive_event(
-        self, receipt_id: int, quantity_received: int, actor: str
+        self, receipt: Receipt, quantity_received: int, actor: str
     ) -> ReceiptEvent:
         event = ReceiptEvent(
-            receipt_id=receipt_id,
-            event_type="RECEIVED",
+            receipt_id=receipt.id,
+            event_type=(
+                "RECEIVED"
+                if receipt.status == ReceiptStatus.RECEIVED
+                else f"PARTIAL_{receipt.version}"
+            ),
             quantity_received=quantity_received,
             actor=actor,
         )
