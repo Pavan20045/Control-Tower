@@ -29,6 +29,20 @@ from app.routers import (
 )
 
 
+def _disable_reviewer_response_caching(app: FastAPI, cookie_name: str) -> None:
+    @app.middleware("http")
+    async def prevent_session_caching(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        response = await call_next(request)
+        if cookie_name in request.cookies or request.url.path in {
+            "/api/v1/me",
+            "/api/v1/reviewer-session",
+        }:
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+
 def create_app(
     config: Settings = settings, *, reviewer_session_factory: sessionmaker[Session] = SessionLocal
 ) -> FastAPI:
@@ -47,18 +61,7 @@ def create_app(
     app.state.reviewer_sessions = ReviewerSessions(reviewer_session_factory)
     app.state.reviewer_attempts = ReviewerAttemptLimiter()
 
-    @app.middleware("http")
-    async def prevent_session_caching(
-        request: Request, call_next: Callable[[Request], Awaitable[Response]]
-    ) -> Response:
-        response = await call_next(request)
-        if reviewer_cookie_name(config.local_demo) in request.cookies or request.url.path in {
-            "/api/v1/me",
-            "/api/v1/reviewer-session",
-        }:
-            response.headers["Cache-Control"] = "no-store"
-        return response
-
+    _disable_reviewer_response_caching(app, reviewer_cookie_name(config.local_demo))
     app.add_middleware(RequestIdMiddleware)
     register_error_handlers(app)
     for router in (
